@@ -823,9 +823,11 @@ FTP_DATA</b> FTP data connection. Note: FTP_DATA requires
 access to dynamic non-privileged (1024-65535) ports on the
 remote side. <b><br>
 FTP</b> matches any FTP/FTP Data request <b><br>
-ADMIN</b> deprecated, the same as <b>HTTP_GET</b>: since 1.0 there is no separate
-administration service, <b>admin</b> is <b>httpsrv</b> with the pages of the interface,
-and its requests are HTTP GET, so a rule about them names <b>HTTP_GET</b></p>
+ADMIN</b> deprecated, the same as <b>HTTP_GET</b>: since 1.0
+there is no separate administration service, <b>admin</b> is
+<b>httpsrv</b> with the pages of the interface, and its
+requests are HTTP GET, so a rule about them names
+<b>HTTP_GET</b></p>
 
 <p style="margin-left:9%; margin-top: 1em">Weekdays are
 week day numbers or periods, 0 or 7 means Sunday, 1 is
