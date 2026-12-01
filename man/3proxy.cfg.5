@@ -1009,7 +1009,9 @@ non-privileged (1024-65535) ports on the remote side.
 .br
  \fBFTP\fR matches any FTP/FTP Data request
 .br
- \fBADMIN\fR access to administration interface
+ \fBADMIN\fR deprecated, the same as \fBHTTP_GET\fR: since 1.0 there is no separate
+administration service, \fBadmin\fR is \fBhttpsrv\fR with the pages of the interface,
+and its requests are HTTP GET, so a rule about them names \fBHTTP_GET\fR
 
 .br
  Weekdays are week day numbers or periods, 0 or 7 means Sunday, 1 is Monday, 1-5 means Monday through Friday.

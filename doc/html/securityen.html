@@ -32,10 +32,11 @@ Denying the IPv4 spelling alone is not enough.
 only one of a host's addresses does not limit that host. Names are resolved into
 separate caches, and a name that resolves to an IPv6 address is only cached when
 'nscache6' is configured.
-<li>The 'admin' service hands out counters, the list of running services and a way to
-trigger a configuration reload. Bind it to an internal interface, and put
-authentication and an ACL in front of it. The '-s' option limits what the pages offer
-but is not authentication.
+<li>The 'admin' service, and any 'httpsrv' service whose rules offer the administration
+pages (admin, admin_counters, admin_reload, admin_services), hands out counters, the list
+of running services and a way to trigger a configuration reload. Bind such a service to an
+internal interface and give it its own ACL and authentication, not shared with a service
+that faces clients. The '-s' option limits what the pages offer but is not authentication.
 <li>The 'echo' and 'data' operations of the 'http' command exist for testing. 'data'
 returns a response of whatever size the request asks for, so a listener offering it to
 anyone is a traffic amplifier. Do not configure them on a public service.

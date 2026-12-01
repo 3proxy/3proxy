@@ -1639,7 +1639,7 @@ add 'deny *' to the end of the list.
 <br>  FTP_PUT - FTP put request (ftp proxy)
 <br>  FTP_LIST - FTP list request (http, ftp proxy)
 <br>  FTP - any FTP request
-<br>  ADMIN - administration interface access
+ <br>  ADMIN - deprecated, the same as HTTP_GET: since 1.0 admin is httpsrv and its pages are HTTP GET requests
 <p>
  <li>&lt;weekdays&gt; - weekday numbers or periods (0 or 7 means Sunday, 1 is Monday, 1-5 means Monday through Friday).
  <li>&lt;timeperiodlist&gt; - a list of time periods in HH:MM:SS-HH:MM:SS format. For example,
