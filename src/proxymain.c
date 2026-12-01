@@ -8,6 +8,21 @@
 
 #include "proxy.h"
 
+/* The log target as a service reports it: an ODBC target, "&data source,
+   user, password", shows only "&data source", so the user and the password
+   never reach the admin page. A target of any other kind is reported whole. */
+static unsigned char *logtarget_display(const unsigned char *target){
+	size_t len;
+	unsigned char *shown;
+
+	if(!target) return NULL;
+	len = (*target == '&')? strcspn((char *)target, ",") : strlen((char *)target);
+	if(!(shown = malloc(len + 1))) return NULL;
+	memcpy(shown, target, len);
+	shown[len] = 0;
+	return shown;
+}
+
 #ifdef WITH_UN
 /* A service bound to a Unix socket path notes its file, as a service of a
    newer configuration may bind the same path before this one closes: the
@@ -493,7 +508,7 @@ int MODULEMAINFUNC (int argc, char** argv){
 		 case 'l':
 			srv.logfunc = logstdout;
 			if(srv.logtarget) free(srv.logtarget);
-			srv.logtarget = (unsigned char *)strdup(argv[i] + 2);
+			srv.logtarget = logtarget_display((unsigned char *)argv[i] + 2);
 			if(argv[i][2]) {
 				if(argv[i][2]=='@'){
 
@@ -1299,7 +1314,7 @@ void srvinit(struct srvparam * srv, struct clientparam *param){
  srv->stacksize = conf.stacksize;
  srv->time_start = time(NULL);
  if(havelog && conf.logtarget){
-	 srv->logtarget = (unsigned char *)strdup((char *)conf.logtarget);
+	 srv->logtarget = logtarget_display(conf.logtarget);
  }
  srv->srvsock = INVALID_SOCKET;
  srv->logdumpsrv = conf.logdumpsrv;
