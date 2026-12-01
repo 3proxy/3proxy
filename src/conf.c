@@ -1588,7 +1588,8 @@ struct ace * make_ace (int argc, unsigned char ** argv){
 					acl->operation |= FTP;
 				}
 				else if(!strcmp((char *)arg, "ADMIN")){
-					acl->operation |= ADMIN;
+					fprintf(stderr, "[line %d] Warning: ADMIN is deprecated and means HTTP_GET, use HTTP_GET\n", linenum);
+					acl->operation |= HTTP_GET;
 				}
 				else if(!strcmp((char *)arg, "DNSRESOLVE")){
 					acl->operation |= DNSRESOLVE;
