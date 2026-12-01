@@ -275,3 +275,4 @@ bin/3proxy_udptotcp
 build*/*
 testcerts/
 /.claude
+/.serena
