@@ -35,7 +35,6 @@
 #define _PASSWORD_LEN 256
 #define MAXNSERVERS 5
 #define DEFAULT_MAXCHILD 500
-/* the header lines a request may have, what -M sets for a proxy or httpsrv service */
 #define DEFAULT_MAXHEADERS 64
 
 #define TCPBUFSIZE 65536

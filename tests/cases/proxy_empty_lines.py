@@ -1,9 +1,6 @@
-"""Empty lines before a request in the HTTP proxy (GHSA-76jj-3h9m-f5cq).
-
-One is skipped, as RFC 7230 lets a client send it. A second in a row ends
-the connection: with every one skipped, a client sending nothing but CRLF
-kept its connection, and its slot, for as long as it liked, and had the
-whole request buffer cleared for every line of them."""
+"""Empty lines before a request in the HTTP proxy (GHSA-76jj-3h9m-f5cq):
+one is skipped, as RFC 7230 lets a client send it, a second in a row ends
+the connection."""
 
 import socket
 import subprocess
