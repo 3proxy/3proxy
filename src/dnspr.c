@@ -241,13 +241,17 @@ static int dnsprfirst(struct udploop *u, struct udpsession *ss, unsigned char *q
 			if(!isalnum(buf[len+k]) && buf[len+k] != '-' && buf[len+k] != '_') q->nocache = 1;
 		buf[len] = '.';
 	}
-	if(len > (i-4)) { free(buf); return (param->res = 817); }
-	if(!(q->host = strdup((char *)buf+13))) { free(buf); return (param->res = 21); }
+	/* the type and class take four bytes after the name */
+	if(len + 5 > i) { free(buf); return (param->res = 817); }
+	/* the root name is the empty name */
+	if(!(q->host = strdup((char *)buf + (len > 12? 13 : 12)))) { free(buf); return (param->res = 21); }
 	/* the name of the query, for the rules; one too long for the field
 	   leaves them none to match */
 	if(PARAMSTR(param, hostname, q->host)) *param->hostname = 0;
-	for(s2 = buf + 12; (s1 = (unsigned char *)strchr((char *)s2 + 1, '.')); s2 = s1)*s2 = (unsigned char)((s1 - s2) - 1);
-	*s2 = (len - (int)(s2 - buf)) - 1;
+	if(len > 12){
+		for(s2 = buf + 12; (s1 = (unsigned char *)strchr((char *)s2 + 1, '.')); s2 = s1)*s2 = (unsigned char)((s1 - s2) - 1);
+		*s2 = (len - (int)(s2 - buf)) - 1;
+	}
 
 	q->type = ((unsigned)buf[len+1])*256 + (unsigned)buf[len+2];
 	/* the question: the name, its type and class */
