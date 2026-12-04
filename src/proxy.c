@@ -230,19 +230,19 @@ static int hdrgrow(struct clientparam *param, DIRECTION which, unsigned want){
    to the empty line that ends it, whole into the side's buffer, reading
    more as long as it is not there, the first time waiting firstto
    seconds, then to. A request may be preceded by one empty line, which is
-   skipped; a second in a row makes -3 be returned. The block, without the
-   empty line, is put one byte into the buffer, and *buf points at that
-   byte: its lines are moved down to *buf as they are kept, so the line
-   being worked on, and a 0 written after it, never reach the next one.
-   After it HDRRESERVE is left free, for the headers added, before whatever
-   came after it, a body or another request, from where the side is read
-   on. *room is what may be written from *buf. Before it front bytes are
-   kept free, *front of them, fewer than asked for only if what was read
-   before the block has to stay: the request line may be made longer
-   there. Returns the length of the block, 0 if nothing came, -1 if the
-   block is longer than maxsize, -2 for want of memory, -3 for a second
-   empty line before a request. If the end of the stream comes first, what
-   came is the block. */
+   skipped, and may have no more header lines than the service's -M says.
+   The block, without the empty line, is put one byte into the buffer, and
+   *buf points at that byte: its lines are moved down to *buf as they are
+   kept, so the line being worked on, and a 0 written after it, never reach
+   the next one. After it HDRRESERVE is left free, for the headers added,
+   before whatever came after it, a body or another request, from where the
+   side is read on. *room is what may be written from *buf. Before it front
+   bytes are kept free, *front of them, fewer than asked for only if what
+   was read before the block has to stay: the request line may be made
+   longer there. Returns the length of the block, 0 if nothing came, -1 if
+   the block is longer than maxsize, -2 for want of memory, -3 for a second
+   empty line before a request, -4 for a header line too many. If the end
+   of the stream comes first, what came is the block. */
 static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, unsigned maxsize, int firstto, int to, unsigned char **buf, int *room, int *freefront){
 	unsigned char **bufp = which? &param->srvbuf : &param->clibuf;
 	unsigned *in = which? &param->srvinbuf : &param->cliinbuf;
@@ -250,8 +250,11 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 	unsigned *size = which? &param->srvbufsize : &param->clibufsize;
 	SOCKET s = which? param->remsock : param->clisock;
 	unsigned char *b, *nl;
-	unsigned lo, start, pos, hend = 0, tail = 0, rest, linelen;
+	unsigned lo, start, pos, hend = 0, tail = 0, rest, linelen, lines = 0;
 	int mark = -1, len, skipped = 0;
+	/* the lines a request may have, its request line among them, by the
+	   service's -M; 0 for no limit, and for an answer, which has none */
+	unsigned maxlines = (!which && param->srv->maxheaders)? (unsigned)param->srv->maxheaders + 1 : 0;
 
 	/* what was read and not taken yet moves to one byte into the buffer;
 	   a request marked earlier (handed over by httpsrv) is kept from the
@@ -294,6 +297,8 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 				goto found;
 			}
 			pos += linelen;
+			/* one line of the block more, of which a request may have so many */
+			if(maxlines && ++lines > maxlines) return -4;
 		}
 		if(*in - start > maxsize) return -1;
 		if(*in >= *size){
@@ -303,6 +308,8 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 		len = sockrecvfrom(param, s, NULL, b + *in, *size - *in, ((*in > start)? to : firstto) * 1000);
 		if(len <= 0){
 			if(*in <= start) return 0;
+			/* what is left is a line without its end, one of the block's */
+			if(maxlines && pos < *in && lines >= maxlines) return -4;
 			hend = tail = *in;
 			goto found;
 		}
@@ -606,6 +613,7 @@ for(;;){
  if(hlen0 == -1) {RETURN(516);}
  if(hlen0 == -2) {RETURN(21);}
  if(hlen0 == -3) {RETURN(509);}
+ if(hlen0 == -4) {RETURN(520);}
  if(hlen0 <= 0) {RETURN((keepalive)?555:508);}
  hdrsdone = 1;
  hsrc = buf + 1;
@@ -1660,7 +1668,7 @@ CLEANRET:
 	else if(r == 519) stidx = 3;
 	else if(r == 517) stidx = 15;
 	else if(r == 780) stidx = 10;
-	else if(r >= 509 && r <= 516) stidx = 0;
+	else if((r >= 509 && r <= 516) || r == 520) stidx = 0;
 
 	if(stidx >= 0) {
 		send_st(param, stidx);
@@ -1680,6 +1688,7 @@ struct proxydef childdef = {
 	S_PROXY,
 	"-a - anonymous proxy\r\n"
 	"-a1 - anonymous proxy with random client IP spoofing\r\n"
+	"-M<N> - at most <N> header lines in a request\r\n"
 #ifdef WITH_FTP
 	"-Xftp - fetch ftp:// URLs\r\n"
 #endif

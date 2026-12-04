@@ -301,6 +301,14 @@ this the scheme is not one the service knows, whatever the build: fetching it
 opens a second connection and builds a listing, which a service serving http
 has no use for.
 .br
+.B -M\fIN\fR
+(for proxy) at most
+.I N
+header lines in a request, 100 by default (\fBDEFAULT_MAXHEADERS\fR at build
+time). A request with more is refused as soon as the line over the limit has
+come: 400 Bad Request, the connection closed, the refusal logged as 520.
+\fB-M0\fR is no limit.
+.br
  Also, all options mentioned for 
 .BR proxy (8)
 .BR socks (8)
