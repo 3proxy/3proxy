@@ -804,7 +804,7 @@ struct srvparam {
 	unsigned char *udpbuf;
 	unsigned char *udpbuf2;
 	int udplen;
-	int maxheaders;		/* the http proxy's -M: header lines a request may have, 0: any */
+	int maxheaders;		/* -M: header lines a request may have, 0: any */
 };
 
 struct clientparam {

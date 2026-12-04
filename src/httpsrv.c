@@ -1361,9 +1361,7 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 	}
 
 	/* A header longer than the buffer arrives as several lines, so the count
-	   bounds what is read and not what a client may send in one header: the
-	   service's -M says how many a request may have, one more is read to
-	   know there are, and -M0 counts none */
+	   bounds what is read and not what a client may send in one header. */
 	while((!param->srv->maxheaders || hdrs <= param->srv->maxheaders) &&
 	      (i = sockgetlinebuf(param, CLIENT, (unsigned char *)buf, sizeof(buf) - 1,
 			'\n', param->srv->timeouts[STRING_S])) > 2){
