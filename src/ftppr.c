@@ -77,7 +77,8 @@ void * ftpprchild(struct clientparam* param) {
 			socksend(param, param->ctrlsock, (unsigned char *)"503 Login with USER first\r\n", 27, conf.timeouts[STRING_S]);
 			RETURN(805);
 		}
-		param->extpassword = (unsigned char *)strdup((char *)buf+5);
+		if(param->extpassword) free(param->extpassword);
+		if(!(param->extpassword = (unsigned char *)strdup((char *)buf+5))) {RETURN(806);}
 		inbuf = BUFSIZE;
 		res = ftplogin(param, (char *)buf, &inbuf);
 		param->res = res;
