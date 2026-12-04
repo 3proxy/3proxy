@@ -38,7 +38,7 @@
    workers kept (-1 automatic: POOLPERSERVICE for each service, no more than
    their maxconn together) and how long one waits, in seconds. Each idle
    worker keeps its thread and its struct clientparam. The header lines a
-   request may have is what proxy -M sets for a service. */
+   request may have is what -M sets for a proxy or httpsrv service. */
 #ifndef DEFAULT_MAXCHILD
 #define DEFAULT_MAXCHILD 500
 #endif
@@ -52,7 +52,7 @@
 #define POOLPERSERVICE 32
 #endif
 #ifndef DEFAULT_MAXHEADERS
-#define DEFAULT_MAXHEADERS 100
+#define DEFAULT_MAXHEADERS 64
 #endif
 
 /* How much of a connection's buffer is read into at once: all of it, or
