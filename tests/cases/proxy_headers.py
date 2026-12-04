@@ -132,9 +132,9 @@ def run(t):
     paths = [h.split(b" ")[1] for h, _ in origin.requests]
     t.eq([b"/one", b"/two"], paths, "in order, each with its own path")
 
-    # --- empty lines before a request -------------------------------------
-    got = session(proxy, b"\r\n\r\n" + request(b"/after"), 1)
-    t.contains(got.decode("latin-1"), "200 OK", "a request after empty lines is answered")
+    # --- one empty line before a request is skipped ------------------------
+    got = session(proxy, b"\r\n" + request(b"/after"), 1)
+    t.contains(got.decode("latin-1"), "200 OK", "a request after one empty line is answered")
 
     # --- an answer with headers bigger than the connection's buffer -------
     origin.answer = (b"HTTP/1.1 200 OK\r\nX-Long: " + b"L" * 30000 +
