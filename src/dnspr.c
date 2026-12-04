@@ -83,13 +83,16 @@ void * dnsprchild(struct clientparam* param) {
 	if(!c)break;
 	buf[len] = '.';
  }
- if(len > (i-4)) {RETURN(817);}
-
- host = strdup((char *)buf+13);
+ /* the type and class take four bytes after the name */
+ if(len + 5 > i) {RETURN(817);}
+ /* the root name is the empty name */
+ host = strdup((char *)buf + (len > 12? 13 : 12));
  if(!host) {RETURN(21);}
 
- for(s2 = buf + 12; (s1 = (unsigned char *)strchr((char *)s2 + 1, '.')); s2 = s1)*s2 = (unsigned char)((s1 - s2) - 1); 
- *s2 = (len - (int)(s2 - buf)) - 1;
+ if(len > 12){
+	for(s2 = buf + 12; (s1 = (unsigned char *)strchr((char *)s2 + 1, '.')); s2 = s1)*s2 = (unsigned char)((s1 - s2) - 1); 
+	*s2 = (len - (int)(s2 - buf)) - 1;
+ }
 
  type = ((unsigned)buf[len+1])*256 + (unsigned)buf[len+2];
  if(type==0x01 && param->srv->fakeip){
