@@ -297,6 +297,7 @@ static int h_proxy(int argc, unsigned char ** argv){
 		childdef.port = 80;
 		childdef.isudp = 0;
 		childdef.service = S_HTTPSRV;
+		childdef.helpmessage = " -M<N> - at most <N> header lines in a request\n";
 	}
 #endif
 #ifdef WITH_HTTPSRV
@@ -305,7 +306,8 @@ static int h_proxy(int argc, unsigned char ** argv){
 		childdef.port = 80;
 		childdef.isudp = 0;
 		childdef.service = S_HTTPSRV;
-		childdef.helpmessage = " HTTP server, /echo describes the connection, /data?size=N returns N bytes\n";
+		childdef.helpmessage = " HTTP server, /echo describes the connection, /data?size=N returns N bytes\n"
+			" -M<N> - at most <N> header lines in a request\n";
 	}
 #endif
 	else if(!strcmp((char *)argv[0], "dnspr")) {

@@ -35,8 +35,8 @@
 #define _PASSWORD_LEN 256
 #define MAXNSERVERS 5
 #define DEFAULT_MAXCHILD 500
-/* the header lines a request may have, what proxy -M sets for a service */
-#define DEFAULT_MAXHEADERS 100
+/* the header lines a request may have, what -M sets for a proxy or httpsrv service */
+#define DEFAULT_MAXHEADERS 64
 
 #define TCPBUFSIZE 65536
 #define SRVBUFSIZE (param->srv->bufsize?param->srv->bufsize:((param->service == S_UDPPM)?UDPBUFSIZE:TCPBUFSIZE))
