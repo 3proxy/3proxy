@@ -366,11 +366,7 @@ for(;;){
  if(i<=0) {
 	RETURN((keepalive)?555:(i)?507:508);
  }
- /* One empty line before the request line is skipped, as a client is
-    allowed to send it (RFC 7230, 3.5). Not a second: with every one
-    skipped, a client could keep the connection as long as it liked
-    sending nothing but CRLF, and the whole buffer was cleared for
-    every line of them */
+ /* one empty line before the request line is skipped (RFC 7230, 3.5) */
  if (i==2 && buf[0]=='\r' && buf[1]=='\n') {
 	if(emptyline) RETURN(509);
 	emptyline = 1;
@@ -1296,8 +1292,8 @@ CLEANRET:
 	int stidx = -1;
 	int r = param->res;
 
-	/* the rest of a request whose headers were not all read; after two
-	   empty lines there is no request to wait for the rest of */
+	/* the rest of a request whose headers were not all read, none after
+	   two empty lines */
 	if((r >= 510 && r < 517) || r > 900) {
 		if(buf) while( (i = sockgetlinebuf(param, CLIENT, buf, BUFSIZE - 1, '\n', conf.timeouts[STRING_S])) > 2);
 	}
