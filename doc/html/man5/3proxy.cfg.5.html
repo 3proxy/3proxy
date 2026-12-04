@@ -313,7 +313,12 @@ instead of Forwarded: <b><br>
 with FTP support. Without this the scheme is not one the
 service knows, whatever the build: fetching it opens a
 second connection and builds a listing, which a service
-serving http has no use for. <br>
+serving http has no use for. <b><br>
+-M</b><i>N</i> (for proxy) at most <i>N</i> header lines in a
+request, 100 by default. A request with more is refused as soon as
+the line over the limit has come: 400 Bad Request, the connection
+closed, the refusal logged as 520.
+<b>-M0</b> is no limit. <br>
 Also, all options mentioned for <b>proxy</b>(8)
 <b>socks</b>(8) <b>pop3p</b>(8) <b>imapp</b>(8)
 <b>tcppm</b>(8) <b>udppm</b>(8) <b>ftppr</b>(8) <br>

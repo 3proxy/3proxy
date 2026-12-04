@@ -326,6 +326,8 @@ void * proxychild(struct clientparam* param) {
  int haveconnection = 0;
  /* an empty line was skipped before the request line: one is allowed */
  int emptyline = 0;
+ /* the header lines of the request being read, against its service's -M */
+ int nheaders;
 #ifndef WITHMAIN
  FILTER_ACTION action;
 #endif
@@ -517,7 +519,12 @@ for(;;){
 		}
 	}
  }
+ nheaders = 0;
  do {
+	/* one header line more than the service's -M allows: refused, the
+	   rest of the request not waited for. The request line this starts
+	   with is none */
+	if(inbuf && param->srv->maxheaders && ++nheaders > param->srv->maxheaders) RETURN(520);
 	buf[inbuf+i]=0;
 /*printf("Got: %s\n", buf+inbuf);*/
 #ifndef WITHMAIN
@@ -1411,7 +1418,7 @@ CLEANRET:
 	else if(r == 519) stidx = 3;
 	else if(r == 517) stidx = 15;
 	else if(r == 780) stidx = 10;
-	else if(r == 509 || (r >= 511 && r <= 516)) stidx = 0;
+	else if(r == 509 || r == 520 || (r >= 511 && r <= 516)) stidx = 0;
 
 	if(stidx >= 0) {
 		send_st(param, stidx);
@@ -1431,6 +1438,7 @@ struct proxydef childdef = {
 	S_PROXY,
 	"-a - anonymous proxy\r\n"
 	"-a1 - anonymous proxy with random client IP spoofing\r\n"
+	"-M<N> - at most <N> header lines in a request\r\n"
 #ifdef WITH_FTP
 	"-Xftp - fetch ftp:// URLs\r\n"
 #endif

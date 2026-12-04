@@ -627,6 +627,12 @@ static int srvprepare(struct srvstart *s, int argc, char **argv){
 		 case 'b':
 			srv->bufsize = atoi(argv[i]+2);
 			break;
+		 case 'M':
+			/* (proxy, auto) how many header lines a request may have, 0: any */
+			if(srv->service != S_PROXY && srv->service != S_AUTO) error = 1;
+			else if(argv[i][2] == '-') error = 1;
+			else srv->maxheaders = atoi(argv[i]+2);
+			break;
 #ifdef STDMAIN
 #ifndef _WIN32
 		 case 'I':
@@ -1531,6 +1537,7 @@ void srvinit(struct srvparam * srv, struct clientparam *param){
 #endif
  srv->halfclose = 1;
  srv->udpauth = 3;
+ srv->maxheaders = DEFAULT_MAXHEADERS;
  memset(param, 0, sizeof(struct clientparam));
  param->srv = srv;
  param->version = srv->version;

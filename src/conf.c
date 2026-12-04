@@ -204,8 +204,10 @@ static int h_proxy(int argc, unsigned char ** argv){
 		childdef.port = 3128;
 		childdef.isudp = 0;
 		childdef.service = S_PROXY;
+		childdef.helpmessage = " -M<N> - at most <N> header lines in a request\n";
 #ifdef WITH_FTP
-		childdef.helpmessage = " -Xftp - fetch ftp:// URLs\n";
+		childdef.helpmessage = " -Xftp - fetch ftp:// URLs\n"
+			" -M<N> - at most <N> header lines in a request\n";
 #endif
 #ifdef NOIPV6
 		if(!resolvfunc || (resolvfunc == myresolver && !dns_table.poolsize)){
