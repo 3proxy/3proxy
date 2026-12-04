@@ -42,7 +42,6 @@
 
 #define HTTPSRV_LINE	1024
 #define HTTPSRV_BLOCK	8192
-#define HTTPSRV_MAXHDR	64
 #define HTTPSRV_MAXCACHED 1048576	/* larger files are streamed instead */
 #ifdef _WIN32
 #define HTTPSRV_O_BINARY O_BINARY
@@ -1362,8 +1361,10 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 	}
 
 	/* A header longer than the buffer arrives as several lines, so the count
-	   bounds what is read and not what a client may send in one header. */
-	while(hdrs < HTTPSRV_MAXHDR &&
+	   bounds what is read and not what a client may send in one header: the
+	   service's -M says how many a request may have, one more is read to
+	   know there are, and -M0 counts none */
+	while((!param->srv->maxheaders || hdrs <= param->srv->maxheaders) &&
 	      (i = sockgetlinebuf(param, CLIENT, (unsigned char *)buf, sizeof(buf) - 1,
 			'\n', param->srv->timeouts[STRING_S])) > 2){
 		hdrs++;
@@ -1421,7 +1422,7 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 	/* The headers ran past what this server reads, so the rest of the request
 	   is still in the stream and there is no answering it: what follows would
 	   be read as the request after this one. */
-	if(hdrs >= HTTPSRV_MAXHDR) RETURN(712);
+	if(param->srv->maxheaders && hdrs > param->srv->maxheaders) RETURN(712);
 
 	/* The next request begins where this body ends, so a body which cannot
 	   be read to its end - one this server does not frame, or one longer

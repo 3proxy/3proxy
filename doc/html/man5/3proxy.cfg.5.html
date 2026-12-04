@@ -281,11 +281,12 @@ client reported) <b><br>
 information reported) <b><br>
 -a2</b> (for proxy) generate Via: and X-Forwarded-For:
 instead of Forwarded: <b><br>
--M</b><i>N</i> (for proxy) at most <i>N</i> header lines in a
-request, 100 by default (<b>DEFAULT_MAXHEADERS</b> at build time). A
+-M</b><i>N</i> (for proxy, httpsrv) at most <i>N</i> header lines in a
+request, 64 by default (<b>DEFAULT_MAXHEADERS</b> at build time). A
 request with more is refused as soon as the line over the limit has
 come: 400 Bad Request, the connection closed, the refusal logged as
-520. <b>-M0</b> is no limit. <br>
+520 by the proxy and as 712 by <b>httpsrv</b>.
+<b>-M0</b> is no limit. <br>
 Also, all options mentioned for <b>proxy</b>(8)
 <b>socks</b>(8) <b>pop3p</b>(8) <b>imapp</b>(8)
 <b>tcppm</b>(8) <b>udppm</b>(8) <b>ftppr</b>(8) <br>

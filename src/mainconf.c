@@ -466,8 +466,8 @@ static int srvprepare(struct srvstart *s, int argc, char **argv){
 			srv->bufsize = atoi(argv[i]+2);
 			break;
 		 case 'M':
-			/* (proxy, auto) how many header lines a request may have, 0: any */
-			if(srv->service != S_PROXY && srv->service != S_AUTO) error = 1;
+			/* (proxy, auto, httpsrv) how many header lines a request may have, 0: any */
+			if(srv->service != S_PROXY && srv->service != S_AUTO && srv->service != S_HTTPSRV) error = 1;
 			else if(argv[i][2] == '-') error = 1;
 			else srv->maxheaders = atoi(argv[i]+2);
 			break;
