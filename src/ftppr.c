@@ -20,6 +20,7 @@ void * ftpprchild(struct clientparam* param) {
  int status = 0;
  int inbuf;
  int pasv = 0;
+ int nologin = 0;
  SOCKET sc = INVALID_SOCKET, ss = INVALID_SOCKET, clidatasock = INVALID_SOCKET;
  SASIZETYPE sasize;
  char * req = NULL;
@@ -297,7 +298,9 @@ void * ftpprchild(struct clientparam* param) {
 	}
 	else {
 		if(status < 3) {
-			if(socksend(param, param->remsock, (unsigned char *)"530 login\r\n", 11, conf.timeouts[STRING_S])!=1) {RETURN (810);}
+			/* one is answered, a second ends the connection */
+			if(nologin++) {RETURN (810);}
+			if(socksend(param, param->ctrlsock, (unsigned char *)"530 login\r\n", 11, conf.timeouts[STRING_S]) != 11) {RETURN (810);}
 			continue;
 		}
 		if(!strncasecmp((char *)buf, "QUIT", 4)) status = 5;
