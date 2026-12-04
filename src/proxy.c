@@ -229,19 +229,20 @@ static int hdrgrow(struct clientparam *param, DIRECTION which, unsigned want){
 /* Reads the header block of a request (CLIENT) or an answer (SERVER), up
    to the empty line that ends it, whole into the side's buffer, reading
    more as long as it is not there, the first time waiting firstto
-   seconds, then to. A request may be preceded by empty lines, which are
-   skipped. The block, without the empty line, is put one byte into the
-   buffer, and *buf points at that byte: its lines are moved down to *buf
-   as they are kept, so the line being worked on, and a 0 written after it,
-   never reach the next one. After it HDRRESERVE is left free, for the
-   headers added, before whatever came after it, a body or another
-   request, from where the side is read on. *room is what may be written
-   from *buf. Before it front bytes are kept free, *front of them, fewer
-   than asked for only if what was read before the block has to stay: the
-   request line may be made longer there. Returns the length of the
-   block, 0 if nothing came, -1 if the block is longer than maxsize, -2 for
-   want of memory. If the end of the stream comes first, what came is the
-   block. */
+   seconds, then to. A request may be preceded by one empty line, which is
+   skipped; a second in a row makes -3 be returned. The block, without the
+   empty line, is put one byte into the buffer, and *buf points at that
+   byte: its lines are moved down to *buf as they are kept, so the line
+   being worked on, and a 0 written after it, never reach the next one.
+   After it HDRRESERVE is left free, for the headers added, before whatever
+   came after it, a body or another request, from where the side is read
+   on. *room is what may be written from *buf. Before it front bytes are
+   kept free, *front of them, fewer than asked for only if what was read
+   before the block has to stay: the request line may be made longer
+   there. Returns the length of the block, 0 if nothing came, -1 if the
+   block is longer than maxsize, -2 for want of memory, -3 for a second
+   empty line before a request. If the end of the stream comes first, what
+   came is the block. */
 static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, unsigned maxsize, int firstto, int to, unsigned char **buf, int *room, int *freefront){
 	unsigned char **bufp = which? &param->srvbuf : &param->clibuf;
 	unsigned *in = which? &param->srvinbuf : &param->cliinbuf;
@@ -250,7 +251,7 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 	SOCKET s = which? param->remsock : param->clisock;
 	unsigned char *b, *nl;
 	unsigned lo, start, pos, hend = 0, tail = 0, rest, linelen;
-	int mark = -1, len;
+	int mark = -1, len, skipped = 0;
 
 	/* what was read and not taken yet moves to one byte into the buffer;
 	   a request marked earlier (handed over by httpsrv) is kept from the
@@ -272,8 +273,15 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 	for(;;){
 		while(pos < *in && (nl = (unsigned char *)memchr(b + pos, '\n', *in - pos))){
 			linelen = (unsigned)(nl - (b + pos)) + 1;
-			/* an empty line before a request is skipped */
+			/* One empty line before a request is skipped, as a
+			   client is allowed to send it (RFC 7230, 3.5). Not a
+			   second: with every one skipped, a client could keep
+			   the connection as long as it liked sending nothing
+			   but CRLF, each read waiting for a request anew, and
+			   the buffer would grow for as long as it went on */
 			if(!which && pos == start && linelen == 2 && b[pos] == '\r'){
+				if(skipped) return -3;
+				skipped = 1;
 				start = pos = pos + linelen;
 				*off = start;
 				continue;
@@ -597,6 +605,7 @@ for(;;){
  hlen0 = hdrread(param, CLIENT, HDRFRONT, LINESIZE * 16, param->srv->timeouts[STRING_L], param->srv->timeouts[STRING_S], &buf, &bufsize, &hfront);
  if(hlen0 == -1) {RETURN(516);}
  if(hlen0 == -2) {RETURN(21);}
+ if(hlen0 == -3) {RETURN(509);}
  if(hlen0 <= 0) {RETURN((keepalive)?555:508);}
  hdrsdone = 1;
  hsrc = buf + 1;
@@ -1651,7 +1660,7 @@ CLEANRET:
 	else if(r == 519) stidx = 3;
 	else if(r == 517) stidx = 15;
 	else if(r == 780) stidx = 10;
-	else if(r >= 511 && r <= 516) stidx = 0;
+	else if(r >= 509 && r <= 516) stidx = 0;
 
 	if(stidx >= 0) {
 		send_st(param, stidx);
