@@ -37,8 +37,7 @@
 /* Defaults, -D at build time sets others: maxconn; threadpool, the idle
    workers kept (-1 automatic: POOLPERSERVICE for each service, no more than
    their maxconn together) and how long one waits, in seconds. Each idle
-   worker keeps its thread and its struct clientparam. The header lines a
-   request may have is what -M sets for a proxy or httpsrv service. */
+   worker keeps its thread and its struct clientparam. */
 #ifndef DEFAULT_MAXCHILD
 #define DEFAULT_MAXCHILD 500
 #endif

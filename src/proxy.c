@@ -236,8 +236,8 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 	unsigned char *b, *nl;
 	unsigned lo, start, pos, hend = 0, tail = 0, rest, linelen, lines = 0;
 	int mark = -1, len, skipped = 0;
-	/* the lines a request may have, its request line among them, by the
-	   service's -M; 0 for no limit, and for an answer, which has none */
+	/* lines a request may have, its request line among them, by the
+	   service's -M; 0: no limit */
 	unsigned maxlines = (!which && param->srv->maxheaders)? (unsigned)param->srv->maxheaders + 1 : 0;
 
 	if(!*bufp && bufget(param, which)) return -2;
@@ -261,12 +261,7 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 	for(;;){
 		while(pos < *in && (nl = (unsigned char *)memchr(b + pos, '\n', *in - pos))){
 			linelen = (unsigned)(nl - (b + pos)) + 1;
-			/* One empty line before a request is skipped, as a
-			   client is allowed to send it (RFC 7230, 3.5). Not a
-			   second: with every one skipped, a client could keep
-			   the connection as long as it liked sending nothing
-			   but CRLF, each read waiting for a request anew, and
-			   the buffer would grow for as long as it went on */
+			/* one empty line before a request is skipped (RFC 7230, 3.5) */
 			if(!which && pos == start && linelen == 2 && b[pos] == '\r'){
 				if(skipped) return -3;
 				skipped = 1;
@@ -282,7 +277,6 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 				goto found;
 			}
 			pos += linelen;
-			/* one line of the block more, of which a request may have so many */
 			if(maxlines && ++lines > maxlines) return -4;
 		}
 		if(*in - start > maxsize) return -1;
@@ -293,7 +287,7 @@ static int hdrread(struct clientparam *param, DIRECTION which, unsigned front, u
 		len = sockrecvfrom(param, s, NULL, b + *in, *size - *in, ((*in > start)? to : firstto) * 1000);
 		if(len <= 0){
 			if(*in <= start) return 0;
-			/* what is left is a line without its end, one of the block's */
+			/* a last line without its end counts too */
 			if(maxlines && pos < *in && lines >= maxlines) return -4;
 			hend = tail = *in;
 			goto found;
