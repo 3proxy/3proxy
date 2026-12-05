@@ -1,6 +1,7 @@
 """dnspr: the question of a query is its name, type and class, and a query
 cut short of any of them is refused (GHSA-7775-g8j9-3c52)."""
 
+import select
 import socket
 import struct
 import time
@@ -24,7 +25,7 @@ def name_of(length):
     return out + b"\x00"
 
 
-def ask(port, payload, wait=0.4):
+def ask(port, payload, wait=2.0):
     """Send a datagram: the reply, or None if none comes within wait."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(wait)
@@ -37,15 +38,40 @@ def ask(port, payload, wait=0.4):
         sock.close()
 
 
-def answered(port, payload, upto=None):
+def answered(port, payload, upto=None, tries=3):
     """The reply to a query, if it carries what was sent of it up to upto,
     the end of the query by default, as it was: the header is the server's
-    to change."""
-    reply = ask(port, payload)
+    to change. Asked again while nothing comes: a datagram is lost, or
+    late, at times."""
     upto = len(payload) if upto is None else upto
-    if reply is not None and reply[12:upto] == payload[12:upto]:
-        return reply
+    for _ in range(tries):
+        reply = ask(port, payload)
+        if reply is not None and reply[12:upto] == payload[12:upto]:
+            return reply
     return None
+
+
+def send(port, payload):
+    """Send a datagram from a socket left open for an answer to it."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.sendto(payload, ("127.0.0.1", port))
+    return sock
+
+
+def answered_ever(socks, wait=2.0):
+    """The sockets an answer came to within wait."""
+    deadline = time.time() + wait
+    got = []
+    while socks and time.time() < deadline:
+        ready = select.select(socks, [], [], deadline - time.time())[0]
+        got += ready
+        socks = [sock for sock in socks if sock not in ready]
+    return got
+
+
+def logged(server, code):
+    """The lines of the server's log a connection ended with."""
+    return [line for line in server.output().splitlines() if f" {code} " in line]
 
 
 def run(t):
@@ -68,11 +94,14 @@ def run(t):
     name = b"\x04host\x04test\x00"
     whole = query(name)
     # a datagram sent before the service is up is lost: asked until answered
-    deadline = time.time() + 10
-    while time.time() < deadline and not (ask(port, whole, 0.2) and ask(fake, whole, 0.2)):
-        time.sleep(0.05)
-    t.eq(True, time.time() < deadline, "both services answer")
-    if time.time() >= deadline:
+    ready = True
+    for at in (port, fake):
+        deadline = time.time() + 10
+        while time.time() < deadline and ask(at, whole) is None:
+            time.sleep(0.05)
+        ready = ready and time.time() < deadline
+    t.eq(True, ready, "both services answer")
+    if not ready:
         return
 
     # --- the question ends with the datagram, or before it --------------------
@@ -83,8 +112,9 @@ def run(t):
     t.eq(True, answered(port, after, len(whole)) is not None, "and with whatever follows the question")
 
     # --- cut short of its class, of its type, of both ---------------------------
-    refused = sum(ask(port, query(name, cut)) is None for cut in (b"\x00\x01\x00", b"\x00\x01", b"\x00", b""))
-    t.eq(4, refused, "a query cut short of its type or class is not answered")
+    # A refused query is sent from a socket left open for an answer, and one
+    # wait is had for them all at the end.
+    kept = [send(port, query(name, cut)) for cut in (b"\x00\x01\x00", b"\x00\x01", b"\x00", b"")]
 
     # --- whatever the datagram before left in the buffer: none of it leaves -----
     # asked of the service answering every name, so that a query cut short
@@ -93,25 +123,30 @@ def run(t):
         prime = bytearray(b"\x41" * (size + 40))
         prime[4] = 0x02         # two questions: read, then dropped
         prime[size] = 0xAA
-        ask(fake, bytes(prime), wait=0.1)
+        refused = len(logged(server, "00816"))
+        send(fake, bytes(prime)).close()
+        # the datagram before is through and its buffer given back
+        deadline = time.time() + 5
+        while time.time() < deadline and len(logged(server, "00816")) <= refused:
+            time.sleep(0.05)
         time.sleep(0.05)
         # size bytes, one of the class short: the byte past the query is the
         # one the datagram before had at that place
-        t.eq(None, ask(fake, query(name_of(size - 15), b"\x00\x01\x00")),
-             f"a query of {size} bytes cut short is not answered")
+        kept.append(send(fake, query(name_of(size - 15), b"\x00\x01\x00")))
 
     # --- a name with no end inside the datagram ----------------------------------
-    t.eq(None, ask(port, query(b"\x3f" + b"a" * 10)), "a name running past the datagram is not answered")
+    kept.append(send(port, query(b"\x3f" + b"a" * 10)))
 
     # --- the root name: the empty name, its byte left as it is --------------------
     t.eq(True, answered(fake, query(b"\x00")) is not None, "a query for the root name is answered")
 
+    got = answered_ever(kept)
+    for sock in kept:
+        sock.close()
+    t.eq([], got, "a query cut short of its type or class is not answered, nor one with a name running past the datagram")
+
     # --- each refusal is logged ----------------------------------------------------
     deadline = time.time() + 5
-    lines = []
-    while time.time() < deadline:
-        lines = [line for line in server.output().splitlines() if " 00817 " in line]
-        if len(lines) >= 8:
-            break
+    while time.time() < deadline and len(logged(server, "00817")) < 8:
         time.sleep(0.05)
-    t.eq(8, len(lines), "each refusal is logged as 817")
+    t.eq(8, len(logged(server, "00817")), "each refusal is logged as 817")
