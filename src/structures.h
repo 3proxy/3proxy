@@ -887,6 +887,11 @@ struct clientparam {
 	   member is only reached once every weighted one is in here. */
 	struct chain *failedparents[MAXFAILEDPARENTS];
 	int nfailedparents;
+	/* Attempts to reach a parent which remain, the one being made
+	   included; checkACL() sets it for each of them. A parent which
+	   failed is left out only while not more remain than its group has
+	   parents: with attempts to spare it is picked again. */
+	int parentattempts;
 	/* Where in clibuf a request being read began, -1 when nothing is to be
 	   kept, -2 once a request was too big for the buffer. While it is set,
 	   refilling the buffer keeps everything from there on instead of

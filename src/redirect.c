@@ -292,13 +292,24 @@ static int parentfailed(struct clientparam * param, struct chain * ch){
 	return 0;
 }
 
+/* Whether a chain entry connects to a parent, rather than setting an address
+ * or a port for the connection itself. */
+static int isparent(struct chain * ch){
+	return ch->type != R_EXTIP && ch->type != R_HA &&
+	       ch->type != R_EXTPORT && ch->type != R_INTPORT;
+}
+
 /* Remember a parent which could not be used for this connection, so that a
  * retry picks another member of its group. The list is per connection: a
  * parent which is down for one client is not taken away from the others.
+ *
+ * Not when more attempts remain than the group has parents: the surplus
+ * would find no parent left, so the one which failed is picked again.
  */
-static void parentfail(struct clientparam * param, struct chain * ch){
+static void parentfail(struct clientparam * param, struct chain * ch, int parents){
 	if(!ch || param->nfailedparents >= MAXFAILEDPARENTS) return;
 	if(parentfailed(param, ch)) return;
+	if(param->parentattempts > parents) return;
 	param->failedparents[param->nfailedparents++] = ch;
 }
 
@@ -311,27 +322,31 @@ static void parentfail(struct clientparam * param, struct chain * ch){
  * rather than a group and a remainder of a thousandth.
  *
  * A member which already failed for this connection is not offered again and
- * its weight is given to the others, so a retry goes somewhere else. Zero
- * weight members are the fallback: they are only offered once every weighted
- * member of the group has failed, and they never take part in the share.
- * Where the weights add up to plainly less than the whole share the remainder
- * keeps its meaning of "no parent at all" and is still counted, so such a
- * group can still leave the connection direct.
+ * its weight is given to the others, so a retry goes somewhere else; it is
+ * remembered as failed only while the attempts left are not more than the
+ * parents of the group, see parentfail(). *parents is how many there are.
+ * Zero weight members are the fallback: they are only offered once every
+ * weighted member of the group has failed, and they never take part in the
+ * share. Where the weights add up to plainly less than the whole share the
+ * remainder keeps its meaning of "no parent at all" and is still counted, so
+ * such a group can still leave the connection direct.
  *
  * Returns NULL when the group adds no parent. *exhausted tells the two cases
  * apart: it is set when the group had parents and all of them are gone, which
  * is a failure rather than a reason to connect directly.
  */
 static struct chain * pickchain(struct clientparam * param, struct chain * group,
-				struct chain ** after, int * exhausted){
+				struct chain ** after, int * exhausted, int * parents){
 	struct chain *cur;
 	uint64_t total = 0, avail = 0, slack;
 	uint64_t r;
 
 	*exhausted = 0;
+	*parents = 0;
 	for(cur = group; cur; cur = cur->next){
 		if(total + WEIGHTFUZZ >= WEIGHTSCALE && cur->weight) break;
 		total += cur->weight;
+		if(isparent(cur)) (*parents)++;
 		if(cur->weight && !parentfailed(param, cur)) avail += cur->weight;
 	}
 	*after = cur;
@@ -361,6 +376,8 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 	struct chain * after;
 	struct chain * redir = NULL;
 	int saved = 0;
+	/* the parents of the group the chain last picked belongs to */
+	int parents = 0;
 
 	/* a query has no destination an ACL entry carries: what binds its
 	   outgoing socket is all a chain can set for it */
@@ -373,7 +390,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 		struct chain * sel;
 		int exhausted;
 
-		sel = pickchain(param, cur, &after, &exhausted);
+		sel = pickchain(param, cur, &after, &exhausted, &parents);
 		/* every parent of the group is gone: connecting direct instead
 		   would be a way around the rule, so the request fails */
 		if(exhausted) return 13;
@@ -451,7 +468,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 			    saved = 1;
 			}
 			if((res = alwaysauth(param))){
-				parentfail(param, cur);
+				parentfail(param, cur, parents);
 				return (res >= 10)? res : 60+res;
 			}
 			if(ha) {
@@ -476,7 +493,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 			chainaddr(param, cur, &next);
 			res = (redir)?clientnegotiate(redir, param, (struct sockaddr *)&next, cur->exthost):0;
 			if(res) {
-				parentfail(param, cur);
+				parentfail(param, cur, parents);
 				return res;
 			}
 		}
@@ -496,7 +513,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 
 	if(!connected || !redir) return 0;
 	res =  clientnegotiate(redir, param, (struct sockaddr *)&param->req, *param->hostname? param->hostname : NULL);
-	if(res) parentfail(param, redir);
+	if(res) parentfail(param, redir, parents);
 	if(saved){
 	    SOCKET s;
 
