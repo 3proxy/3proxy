@@ -405,6 +405,7 @@ int checkACL(struct clientparam * param){
 				}
 				for(; i < param->srv->parentretries; i++){
 					dup = *acentry;
+					param->parentattempts = param->srv->parentretries - i;
 					res = handleredirect(param, &dup);
 					if(!res) break;
 					if(param->remsock != INVALID_SOCKET) param->srv->so._closesocket(param->sostate, param->remsock);
@@ -414,6 +415,7 @@ int checkACL(struct clientparam * param){
 						param->ctrlsocksrv = INVALID_SOCKET;
 					}
 				}
+				param->parentattempts = 0;
 				return res;
 			}
 			param->lastace = acentry;

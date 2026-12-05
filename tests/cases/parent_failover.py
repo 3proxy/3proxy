@@ -7,11 +7,54 @@ used once every weighted member has failed.
 
 The number of attempts is bounded by parentretries, two by default, so each
 case here needs at most one parent to fail before a working one is reached.
+
+A parent is only taken out while the attempts left are not more than the
+parents of its group: with attempts to spare, as with one parent and
+parentretries above one, a parent which failed is asked again, and no attempt
+is spent on a group with nothing left to offer (#1293).
 """
 
 import socket
 import struct
+import threading
 import time
+
+
+class CountingParent:
+    """A parent which takes every connection and drops it at once, counting."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(50)
+        self.port = self.sock.getsockname()[1]
+        self.attempts = 0
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            self.attempts += 1
+            conn.close()
+
+    def close(self):
+        self.sock.close()
+
+
+def attempts_until(parents, count, timeout=5.0):
+    """How many connections the parents had once count was reached, or at
+    the end of the time: the proxy makes its attempts one after another,
+    but the parents count a connection a moment after it is made."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        seen = sum(p.attempts for p in parents)
+        if seen >= count:
+            return seen
+        time.sleep(0.05)
+    return sum(p.attempts for p in parents)
 
 
 def recvall(sock, count):
@@ -248,6 +291,42 @@ def run(t):
     """, ports=[sup])
     reply, _ = t.socks_udp(f"127.0.0.1:{sup}", "127.0.0.1", echo1, b"udp")
     t.eq(b"echo:udp", reply, "a datagram is carried by the working parent")
+
+    # --- attempts to spare: a parent which failed is asked again ------------
+    one = CountingParent()
+    other = CountingParent()
+    try:
+        single = t.free_port()
+        pair = t.free_port()
+        t.start("failover_retries", f"""
+            log
+            auth iponly
+            parentretries 5
+            allow *
+            parent 1000 connect 127.0.0.1 {one.port}
+            proxy -p{single}
+
+            flush
+            auth iponly
+            parentretries 5
+            allow *
+            parent 500 connect 127.0.0.1 {one.port}
+            parent 500 connect 127.0.0.1 {other.port}
+            proxy -p{pair}
+        """, ports=[single, pair])
+
+        r = t.http(url, proxy=f"127.0.0.1:{single}")
+        t.ne(200, r.status, "a request through one dead parent fails")
+        t.eq(5, attempts_until([one], 5), "after being asked parentretries times")
+
+        r = t.http(url, proxy=f"127.0.0.1:{pair}")
+        t.ne(200, r.status, "a request through two dead parents fails")
+        # five attempts between the two, whichever each one picks
+        t.eq(10, attempts_until([one, other], 10),
+             "and none of the attempts of a group is spent without a connection")
+    finally:
+        one.close()
+        other.close()
 
     # --- what the parser still rejects --------------------------------------
     out = t.run_config("failover_badweight", f"""
