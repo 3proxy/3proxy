@@ -314,12 +314,12 @@ with FTP support. Without this the scheme is not one the
 service knows, whatever the build: fetching it opens a
 second connection and builds a listing, which a service
 serving http has no use for. <b><br>
--M</b><i>N</i> (for proxy, httpsrv) at most <i>N</i> header lines in a
-request, 64 by default. A request with more is refused as soon as
-the line over the limit has come: 400 Bad Request, the connection
-closed, the refusal logged as 520 by the proxy and as 712 by
-<b>httpsrv</b>.
-<b>-M0</b> is no limit. <br>
+-M</b><i>N</i> (for proxy, httpsrv) at most <i>N</i> header
+lines in a request, 64 by default. A request with more is
+refused as soon as the line over the limit has come: 400 Bad
+Request, the connection closed, the refusal logged as 520 by
+the proxy and as 712 by <b>httpsrv</b>. <b>-M0</b> is no
+limit. <br>
 Also, all options mentioned for <b>proxy</b>(8)
 <b>socks</b>(8) <b>pop3p</b>(8) <b>imapp</b>(8)
 <b>tcppm</b>(8) <b>udppm</b>(8) <b>ftppr</b>(8) <br>
@@ -1885,10 +1885,10 @@ the pages of <b>admin</b> are always the last thing on a
 connection. A request body which cannot be read to its end
 ends the connection as well: one sent with
 <b>Transfer-Encoding</b>, which this server does not read,
-and one longer than a megabyte, which it will not. <b><br>
-A request may have at most <b>-M</b>
-header lines, 64 by default and <b>-M0</b> for any number; one with
-more is refused with 400 Bad Request, as the proxy refuses it, and
+and one longer than a megabyte, which it will not. <br>
+A request may have at most <b>-M</b> header lines, 64 by
+default and <b>-M0</b> for any number; one with more is
+refused with 400 Bad Request, as the proxy refuses it, and
 logged as 712.</p>
 
 <h3>Paths a rule builds
