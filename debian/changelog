@@ -1,3 +1,9 @@
+3proxy (0.9.9.5-1) buster; urgency=medium
+
+  *3proxy 0.9.9.5 initial build
+
+ -- z3APA3A <3apa3a@3proxy.org>  Sat, 05 Dec 2026 11:05:47 +0000
+
 3proxy (0.9.9.4-1) buster; urgency=medium
 
   *3proxy 0.9.9.4 initial build
