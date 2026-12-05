@@ -7,11 +7,62 @@ used once every weighted member has failed.
 
 The number of attempts is bounded by parentretries, two by default, so each
 case here needs at most one parent to fail before a working one is reached.
+
+A parent is taken out only while the attempts left are not more than the
+parents of its group: with attempts to spare, as with one parent and
+parentretries above one, a parent which failed is asked again, and no attempt
+is spent on a group with nothing left to offer. The last attempts, as many as
+there are parents, each go to a parent which did not fail in the ones before
+(#1293).
 """
 
 import socket
 import struct
+import threading
 import time
+
+
+JOURNAL = []           # the time and the port of every connection taken
+LOCK = threading.Lock()
+
+
+class CountingParent:
+    """A parent which takes every connection and drops it at once, writing
+    it to the journal with its time."""
+
+    def __init__(self):
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(50)
+        self.port = self.sock.getsockname()[1]
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            with LOCK:
+                JOURNAL.append((time.time(), self.port))
+            conn.close()
+
+    def close(self):
+        self.sock.close()
+
+
+def attempts_since(mark, count, timeout=5.0):
+    """The ports of the connections made past the journal's mark, in order,
+    once count of them were made or the time is up: the proxy makes its
+    attempts one after another, but a parent counts a connection a moment
+    after it is made."""
+    deadline = time.time() + timeout
+    while True:
+        with LOCK:
+            made = JOURNAL[mark:]
+        if len(made) >= count or time.time() > deadline:
+            return [port for _, port in sorted(made)]
+        time.sleep(0.05)
 
 
 def recvall(sock, count):
@@ -248,6 +299,66 @@ def run(t):
     """, ports=[sup])
     reply, _ = t.socks_udp(f"127.0.0.1:{sup}", "127.0.0.1", echo1, b"udp")
     t.eq(b"echo:udp", reply, "a datagram is carried by the working parent")
+
+    # --- attempts to spare: a parent which failed is asked again ------------
+    one = CountingParent()
+    other = CountingParent()
+    third = CountingParent()
+    try:
+        single = t.free_port()
+        pair = t.free_port()
+        trio = t.free_port()
+        t.start("failover_retries", f"""
+            log
+            auth iponly
+            parentretries 5
+            allow *
+            parent 1000 connect 127.0.0.1 {one.port}
+            proxy -p{single}
+
+            flush
+            auth iponly
+            parentretries 5
+            allow *
+            parent 500 connect 127.0.0.1 {one.port}
+            parent 500 connect 127.0.0.1 {other.port}
+            proxy -p{pair}
+
+            flush
+            auth iponly
+            parentretries 5
+            allow *
+            parent 334 connect 127.0.0.1 {one.port}
+            parent 333 connect 127.0.0.1 {other.port}
+            parent 333 connect 127.0.0.1 {third.port}
+            proxy -p{trio}
+        """, ports=[single, pair, trio])
+
+        mark = len(JOURNAL)
+        r = t.http(url, proxy=f"127.0.0.1:{single}")
+        t.ne(200, r.status, "a request through one dead parent fails")
+        t.eq(5, len(attempts_since(mark, 5)), "after parentretries attempts")
+
+        mark = len(JOURNAL)
+        r = t.http(url, proxy=f"127.0.0.1:{pair}")
+        t.ne(200, r.status, "a request through two dead parents fails")
+        # five attempts between the two, whichever each one picks
+        t.eq(5, len(attempts_since(mark, 5)),
+             "and none of the attempts is spent without a connection")
+
+        # --- where the attempts go: five among three parents -------------------
+        # The first three pick any of the three. A parent failing in one of
+        # the last three is left out, so these go round the three.
+        for _ in range(3):
+            mark = len(JOURNAL)
+            r = t.http(url, proxy=f"127.0.0.1:{trio}")
+            t.ne(200, r.status, "a request through three dead parents fails")
+            went = attempts_since(mark, 5)
+            t.eq(5, len(went), "parentretries attempts are made")
+            t.eq(3, len(set(went[2:])), "and the last three go to three different parents")
+    finally:
+        for dead in (one, other, third):
+            dead.close()
 
     # --- what the parser still rejects --------------------------------------
     out = t.run_config("failover_badweight", f"""

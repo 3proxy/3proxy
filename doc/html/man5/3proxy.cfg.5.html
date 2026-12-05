@@ -1073,7 +1073,11 @@ of that connection, so the next attempt, see
 <b>parentretries</b>, goes to another member of the group
 instead of the same parent again. Its share is spread over
 the parents of the group which are left, in proportion to
-their weights. <br>
+their weights. A parent is only taken out while the
+attempts left are not more than the parents of its group:
+with attempts to spare, as with a single parent and
+<b>parentretries</b> above 1, a parent which failed is
+picked again. <br>
 Weight 0 marks a fallback parent. Such a parent takes no
 share of the random choice, and none of the share left over
 by a parent which failed, and is only used once every
@@ -1095,8 +1099,11 @@ well, rather than being sent without a parent.</p>
 <i>&lt;number&gt;</i> <br>
 Number of attempts to reach a parent proxy. Default is 2.
 Each attempt picks a parent again, leaving out the ones
-which already failed, so this is also the number of
-different parents a request may be tried through.</p>
+which already failed while the attempts left are not more
+than the parents of the group: with as many parents as
+attempts this is also the number of different parents a
+request may be tried through, and with fewer parents the
+ones which failed are asked again.</p>
 
 <p style="margin-left:9%; margin-top: 1em"><b>nolog</b>
 <i>&lt;n&gt;</i> <br>

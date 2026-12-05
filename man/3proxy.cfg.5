@@ -1082,7 +1082,10 @@ proxy. Username of \'*\' means username must be supplied by user.
  A parent which fails is taken out of the choice for the rest of that
 connection, so the next attempt, see \fBparentretries\fR, goes to another
 member of the group instead of the same parent again. Its share is spread over
-the parents of the group which are left, in proportion to their weights.
+the parents of the group which are left, in proportion to their weights. A
+parent is only taken out while the attempts left are not more than the parents
+of its group: with attempts to spare, as with a single parent and
+\fBparentretries\fR above 1, a parent which failed is picked again.
 .br
  Weight 0 marks a fallback parent. Such a parent takes no share of the random
 choice, and none of the share left over by a parent which failed, and is only
@@ -1107,8 +1110,11 @@ than being sent without a parent.
 \fI<number>\fR
 .br
  Number of attempts to reach a parent proxy. Default is 2. Each attempt
-picks a parent again, leaving out the ones which already failed, so this is
-also the number of different parents a request may be tried through.
+picks a parent again, leaving out the ones which already failed while the
+attempts left are not more than the parents of the group: with as many
+parents as attempts this is also the number of different parents a request
+may be tried through, and with fewer parents the ones which failed are asked
+again.
 
 
 .br
