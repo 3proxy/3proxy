@@ -9,10 +9,17 @@
 #include <stdio.h>
 #include "version.h"
 
+/* Identification string of this build. Library/embedded builds pass e.g.
+   -DPROXY_IDENT='"lib3proxy"' so the binary presents itself under the
+   library name instead of as the standalone 3proxy server. */
+#ifndef PROXY_IDENT
+#define PROXY_IDENT "3proxy"
+#endif
+
 unsigned char * strings[] = {
-/* 00 */	(unsigned char *)"3proxy tiny proxy server " VERSION " stringtable file",
-/* 01 */	(unsigned char *)"3proxy",
-/* 02 */	(unsigned char *)"3proxy tiny proxy server",
+/* 00 */	(unsigned char *)PROXY_IDENT " tiny proxy server " VERSION " stringtable file",
+/* 01 */	(unsigned char *)PROXY_IDENT,
+/* 02 */	(unsigned char *)PROXY_IDENT " tiny proxy server",
 /* 03 */	(unsigned char *)VERSION " (" BUILDDATE ")",
 /* 04 */	(unsigned char *)"3proxy allows to share and control Internet connection and count traffic",
 /* 05 */	(unsigned char *)"SERVR",
