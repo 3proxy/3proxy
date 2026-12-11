@@ -94,6 +94,12 @@ char * copyright = COPYRIGHT;
 # define MYRAND_ARC4RANDOM 1
 #elif defined(__GLIBC__) && ((__GLIBC__ < 2) || ((__GLIBC__ == 2) && (__GLIBC_MINOR__ < 25)))
 # define MYRAND_FALLBACK 1
+#elif defined(__ANDROID__) && __ANDROID_API__ >= 28
+# define MYRAND_GETRANDOM 1
+# include <sys/random.h>
+#elif defined(__ANDROID__)
+/* getrandom() is declared by Bionic only since API 28 */
+# define MYRAND_URANDOM 1
 #elif defined(__linux__)
 # define MYRAND_GETRANDOM 1
 # include <sys/random.h>
@@ -253,6 +259,22 @@ uint32_t myrand(void){
 	do {
 		n = getrandom(&r, sizeof(r), 0);
 	} while(n < 0 && errno == EINTR);
+	return r;
+#elif defined(MYRAND_URANDOM)
+	uint32_t r = 0;
+	int fd = open("/dev/urandom", O_RDONLY);
+	if(fd >= 0){
+		unsigned char *p = (unsigned char *)&r;
+		size_t left = sizeof(r);
+		while(left){
+			ssize_t n = read(fd, p, left);
+			if(n < 0 && errno == EINTR) continue;
+			if(n <= 0) break;
+			p += n;
+			left -= (size_t)n;
+		}
+		close(fd);
+	}
 	return r;
 #elif defined(MYRAND_BCRYPTGENRANDOM)
 	uint32_t r = 0;
