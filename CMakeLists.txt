@@ -95,6 +95,7 @@ option(3PROXY_BUILD_UDPPM  "Build standalone udppm binary"  ON)
 option(3PROXY_BUILD_TCPTOUDP  "Build standalone tcptoudp binary"  ON)
 option(3PROXY_BUILD_UDPTOTCP  "Build standalone udptotcp binary"  ON)
 option(3PROXY_BUILD_TLSPR  "Build standalone tlspr binary"  ON)
+option(3PROXY_BUILD_LIBRARY "Build lib3proxy shared library for embedding (main renamed to proxy3_main)" OFF)
 
 if(3PROXY_BUILD_NONE)
     foreach(_M PROXY SOCKS POP3P IMAPP SMTPP FTPPR TCPPM UDPPM TCPTOUDP UDPTOTCP TLSPR)
@@ -607,6 +608,100 @@ if(WIN32)
     endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(3proxy PRIVATE dl)
+endif()
+
+# ============================================================================
+# Optional shared library for embedding: same objects as the 3proxy binary,
+# but src/3proxy.c is compiled with main renamed to proxy3_main (see
+# src/proxy3lib.h) and the identification strings read "lib3proxy"
+# (PROXY_IDENT, src/stringtable.c) instead of the standalone server name.
+# The embedder runs proxy3_main(argc, argv) with a config file argument on
+# its own thread; SIGTERM makes it exit its main loop cleanly, SIGUSR1
+# reloads the configuration.
+# ============================================================================
+if(3PROXY_BUILD_LIBRARY)
+    add_library(proxy3_main_obj OBJECT src/3proxy.c)
+    target_include_directories(proxy3_main_obj PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/libs
+    )
+    target_compile_definitions(proxy3_main_obj PRIVATE main=proxy3_main)
+
+    add_library(proxy3_ident_obj OBJECT src/stringtable.c)
+    target_include_directories(proxy3_ident_obj PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_definitions(proxy3_ident_obj PRIVATE PROXY_IDENT=\"lib3proxy\")
+
+    # 3PROXY_CORE_SOURCES minus 3proxy.c and stringtable.c (built above)
+    set(3PROXY_LIB_CORE_SOURCES
+        src/loop.c src/fiber.c src/auth.c src/acl.c src/limiter.c
+        src/redirect.c src/authradius.c src/hash.c src/hashtables.c
+        src/resolve.c src/sql.c src/conf.c src/datatypes.c src/plugins.c
+    )
+
+    add_library(lib3proxy SHARED
+        ${3PROXY_LIB_CORE_SOURCES}
+        $<TARGET_OBJECTS:proxy3_main_obj>
+        $<TARGET_OBJECTS:proxy3_ident_obj>
+        $<TARGET_OBJECTS:srv_modules>
+        $<TARGET_OBJECTS:srvudppm_obj>
+        $<TARGET_OBJECTS:srvudptotcp_obj>
+        $<TARGET_OBJECTS:mainfunc>
+        $<TARGET_OBJECTS:common_obj>
+        $<TARGET_OBJECTS:udpsockmap_obj>
+        $<TARGET_OBJECTS:base64_obj>
+        $<TARGET_OBJECTS:mdhash_obj>
+        $<TARGET_OBJECTS:ftp_obj>
+        $<TARGET_OBJECTS:3proxy_crypt_obj>
+    )
+    set_target_properties(lib3proxy PROPERTIES OUTPUT_NAME 3proxy)
+    if(3PROXY_SSL_ENABLED)
+        target_sources(lib3proxy PRIVATE src/ssllib.c src/ssl.c)
+    endif()
+    if(PCRE2_FOUND)
+        target_sources(lib3proxy PRIVATE src/pcre.c)
+    endif()
+    if(3PROXY_TRANSPARENT_BUILT)
+        target_sources(lib3proxy PRIVATE src/transparent.c)
+    endif()
+    target_include_directories(lib3proxy PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/libs
+    )
+    if(3PROXY_SSL_ENABLED)
+        if(3PROXY_SSL_WOLFSSL)
+            target_include_directories(lib3proxy PRIVATE ${WOLFSSL_INCLUDE_DIR})
+        else()
+            target_include_directories(lib3proxy PRIVATE ${OPENSSL_INCLUDE_DIR})
+        endif()
+    endif()
+    if(PCRE2_FOUND)
+        target_include_directories(lib3proxy PRIVATE ${PCRE2_INCLUDE_DIRS})
+    endif()
+    target_link_libraries(lib3proxy PRIVATE Threads::Threads)
+    if(3PROXY_SSL_ENABLED)
+        if(3PROXY_SSL_WOLFSSL)
+            target_link_libraries(lib3proxy PRIVATE ${WOLFSSL_LIBRARIES})
+        elseif(NOT 3PROXY_STATIC_LINK)
+            target_link_libraries(lib3proxy PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+        endif()
+    endif()
+    if(PCRE2_FOUND AND NOT 3PROXY_STATIC_LINK)
+        if(TARGET PCRE2::PCRE2)
+            target_link_libraries(lib3proxy PRIVATE PCRE2::PCRE2)
+        else()
+            target_link_libraries(lib3proxy PRIVATE ${PCRE2_LIBRARIES})
+        endif()
+    endif()
+    if(WIN32)
+        target_link_libraries(lib3proxy PRIVATE ${WINDOWS_LIBS})
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(lib3proxy PRIVATE dl)
+    endif()
+    install(TARGETS lib3proxy
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
 endif()
 
 # The event loop and fibers on their own, for tests/cases/units.py: not
