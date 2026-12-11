@@ -20,8 +20,9 @@
  * configuration file. Identification strings of the library build read
  * "lib3proxy" (PROXY_IDENT in src/stringtable.c).
  *
- * Restarting proxy3_main() a second time in the same process is not a
- * supported lifecycle: keep the library resident and reload its config.
+ * proxy3_main() may be run again after it returns (stop flags and logger
+ * state are reset at entry/start, see 3e1a163): stop with SIGTERM, join,
+ * start again. While it runs, SIGUSR1 reloads the configuration.
  */
 #ifndef PROXY3LIB_H
 #define PROXY3LIB_H
