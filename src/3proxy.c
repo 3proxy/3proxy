@@ -458,6 +458,13 @@ int main(int argc, char * argv[]) {
   httpsrv_init();
 #endif
 
+  /* Library builds (proxy3_main) may be entered again after a SIGTERM
+     stop: clear the stop flags a previous run left behind, or cyclestep()
+     would exit on its first tick and no service would start. Harmless for
+     a fresh process, where both are already zero. */
+  timetoexit = 0;
+  needreload = 0;
+
   confbegin();
   initcommands();
   /* numbered before it is read, as a reload numbers the new one */

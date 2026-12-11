@@ -830,6 +830,16 @@ static void logstart(struct logger *lg){
 		lg->slots++;
 	}
 	lg->stop = 0;
+	/* A logger a previous logfinish() left failed -- main() run again in
+	   this process (library embedding): open it again now instead of
+	   dropping records until LOGRETRY seconds from the stop. */
+	if(lg->failed){
+		lg->failed = 0;
+		if(logreopen(lg)){
+			lg->failed = 1;
+			lg->failtime = time(NULL);
+		}
+	}
 #ifdef _WIN32
 	h = (HANDLE)_beginthreadex((LPSECURITY_ATTRIBUTES )NULL, (unsigned)(65536 + lg->type->stacksize), (void *)logthread, (void *)lg, 0, &thread);
 	res = !h;
