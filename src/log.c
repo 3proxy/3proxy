@@ -19,8 +19,48 @@ struct srvparam logsrv;
 
 
 
+/* Counts the request for the metrics page, before a log function clears it. */
+static void srvstat(struct clientparam * param){
+	struct srvparam *srv = param->srv;
+	int res = param->res;
+	int64_t msecs = 0;
+#ifdef _WIN32
+	struct timeb tb;
+
+	ftime(&tb);
+	if(param->time_start) msecs = ((int64_t)tb.time - param->time_start) * 1000 + tb.millitm - param->msec_start;
+#else
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	if(param->time_start) msecs = ((int64_t)tv.tv_sec - param->time_start) * 1000 + tv.tv_usec / 1000 - param->msec_start;
+#endif
+	if(msecs < 0) msecs = 0;
+
+	if(!res) res = SRVRES_OK;
+	else if(res >= 1 && res <= 10) res = SRVRES_DENIED;
+	else if(res >= 11 && res <= 19) res = SRVRES_CONNECT;
+	else if(res >= 30 && res <= 79) res = SRVRES_PARENT;
+	else if(res >= 90 && res <= 99) res = SRVRES_ABORTED;
+	else if(res == 100) res = SRVRES_RESOLVE;
+	else res = SRVRES_FAILED;
+
+	_3proxy_mutex_lock(&srv->counter_mutex);
+	/* clients only, not what the service logs of itself */
+	if(param->prev || param->next || srv->child == param){
+		srv->nres[res]++;
+		srv->msecs += msecs;
+		srv->trafin64 += param->statssrv64;
+		srv->trafout64 += param->statscli64;
+	}
+	_3proxy_mutex_unlock(&srv->counter_mutex);
+}
+
 void dolog(struct clientparam * param, const unsigned char *s){
-	if(param && param->srv)param->srv->logfunc(param, s);
+	if(param && param->srv){
+		srvstat(param);
+		param->srv->logfunc(param, s);
+	}
 	else logstdout(NULL, s);
 }
 

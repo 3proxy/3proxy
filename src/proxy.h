@@ -454,6 +454,7 @@ int op_admin(struct httpreq *r, const unsigned char *params);
 int op_admin_counters(struct httpreq *r, const unsigned char *params);
 int op_admin_reload(struct httpreq *r, const unsigned char *params);
 int op_admin_services(struct httpreq *r, const unsigned char *params);
+int op_admin_metrics(struct httpreq *r, const unsigned char *params);
 #endif
 #ifdef WITH_HTTPSRV
 void * httpsrvchild(struct clientparam * param);

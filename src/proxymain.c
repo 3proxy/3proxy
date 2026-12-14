@@ -1197,7 +1197,6 @@ static int srvspawn(struct srvstart *s, SOCKET client_sock){
  }
 #endif
  if(error){
-	if(!srv->silent)dolog(defparam, buf);
 	if(newparam->prev) newparam->prev->next = newparam->next;
 	else srv->child = newparam->next;
 	if(newparam->next) newparam->next->prev = newparam->prev;
@@ -1216,9 +1215,12 @@ static int srvspawn(struct srvstart *s, SOCKET client_sock){
  }
  else {
 	srv->childcount++;
+	srv->nconn++;
 	newparam->threadid = (uint64_t)thread;
  }
  _3proxy_mutex_unlock(&srv->counter_mutex);
+ /* after the unlock: dolog() takes the mutex */
+ if(error && !srv->silent)dolog(defparam, buf);
  memset(&defparam->sincl, 0, sizeof(defparam->sincl));
  memset(&defparam->sincr, 0, sizeof(defparam->sincr));
  return error;
