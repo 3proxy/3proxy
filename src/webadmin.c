@@ -183,7 +183,8 @@ char * admin_stringtable[]={
 	"&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</h2>\r\n"
 	"<A HREF=\'/C'>Counters</A><br>\r\n"
 	"<A HREF=\'/R'>Reload</A><br>\r\n"
-	"<A HREF=\'/S'>Running Services</A>\r\n"
+	"<A HREF=\'/S'>Running Services</A><br>\r\n"
+	"<A HREF=\'/M'>Metrics</A>\r\n"
 	"</td><td>"
 	"<h2>%s %s configuration</h2>",
 
@@ -271,6 +272,12 @@ char * admin_stringtable[]={
 
 	"</table>\r\n",
 
+	"HTTP/1.0 200 OK\r\n"
+	"Connection: close\r\n"
+	"Cache-Control: no-cache\r\n"
+	"Content-type: text/plain; version=0.0.4; charset=utf-8\r\n"
+	"\r\n",
+
 	NULL
 };
 
@@ -282,6 +289,7 @@ char * admin_stringtable[]={
 #define tail admin_stringtable[5]
 #define counters admin_stringtable[6]
 #define counterstail admin_stringtable[7]
+#define metrics admin_stringtable[8]
 
 
 static int printportlist(char *buf, int bufsize, struct portlist* pl, char * delim){
@@ -524,6 +532,169 @@ int op_admin_services(struct httpreq *r, const unsigned char *params)
 	}
 
 	printstr(&pp, NULL);
+	return 0;
+}
+
+/* The metrics page, in the Prometheus text format: the samples of a metric
+   go together, so each metric is printed for every service in turn. */
+
+static struct {
+	char *name;
+	char *type;
+	char *help;
+} srvmetrics[] = {
+	{"service_start_time_seconds", "gauge", "Unix time the service was started at"},
+	{"service_clients", "gauge", "Clients connected to the service"},
+	{"service_clients_max", "gauge", "Clients the service serves at once (maxconn)"},
+	{"service_connections_total", "counter", "Connections the service has accepted"},
+	{"service_requests_total", "counter", "Requests the service has logged, by the class of the error code: denied 1-10, connect 11-19, parent 30-79, aborted 90-99, resolve 100, failed any other"},
+	{"service_request_duration_seconds", "summary", "Time the logged requests took, a tunnel for as long as it was open"},
+	{"service_bytes_total", "counter", "Bytes the service has passed: in is from server to client, out is from client to server"},
+	{NULL, NULL, NULL}
+};
+
+/* the values of the result label, in the order of SRVRES_* */
+static char *srvresults[SRVRESULTS] = {
+	"ok", "denied", "connect", "parent", "aborted", "resolve", "failed"
+};
+
+/* _3proxy_: a metric name may not begin with a digit */
+static void printmetrichead(struct printparam* pp, char *buf, char *name, char *type, char *help){
+	sprintf(buf, "# HELP _3proxy_%s %s\n# TYPE _3proxy_%s %s\n", name, help, name, type);
+	printstr(pp, buf);
+}
+
+/* A label value, escaped. */
+static int printlabel(char *buf, const char *s){
+	int printed = 0;
+
+	for(; *s; s++){
+		if(*s == '\\' || *s == '\"') buf[printed++] = '\\';
+		buf[printed++] = (*s == '\n')? ' ' : *s;
+	}
+	buf[printed] = 0;
+	return printed;
+}
+
+/* The labels which tell one service from another. */
+static int printsrvlabels(char *buf, struct srvparam *srv){
+	char addr[64];
+	int printed;
+
+	addr[0] = 0;
+	myinet_ntop(*SAFAMILY(&srv->intsa), SAADDR(&srv->intsa), addr, sizeof(addr) - 1);
+	printed = sprintf(buf, "service=\"%s\",address=\"",
+		(srv->service >= 0 && srv->service < MAX_SERVICE)?
+			(char *)conf.stringtable[SERVICES + srv->service] : "unknown");
+	printed += printlabel(buf + printed, addr);
+	printed += sprintf(buf + printed, "\",port=\"%hu\"", (unsigned short)ntohs(*SAPORT(&srv->intsa)));
+	return printed;
+}
+
+static void printsrvmetric(struct printparam* pp, char *buf, int metric){
+	struct srvparam *srv;
+	char labels[256];
+	char *name = srvmetrics[metric].name;
+	int i, printed;
+
+	printmetrichead(pp, buf, name, srvmetrics[metric].type, srvmetrics[metric].help);
+	for(srv = conf.services; srv; srv = srv->next){
+		/* may share its labels with the service started in its place */
+		if(srv->service == S_ZOMBIE) continue;
+		printsrvlabels(labels, srv);
+		switch(metric){
+			case 0:
+				sprintf(buf, "_3proxy_%s{%s} %"PRIu64"\n", name, labels, (uint64_t)srv->time_start);
+				break;
+			case 1:
+				sprintf(buf, "_3proxy_%s{%s} %d\n", name, labels, srv->childcount);
+				break;
+			case 2:
+				sprintf(buf, "_3proxy_%s{%s} %d\n", name, labels, srv->maxchild);
+				break;
+			case 3:
+				sprintf(buf, "_3proxy_%s{%s} %"PRIu64"\n", name, labels, srv->nconn);
+				break;
+			case 4:
+				for(i = 0, printed = 0; i < SRVRESULTS; i++)
+					printed += sprintf(buf + printed, "_3proxy_%s{%s,result=\"%s\"} %"PRIu64"\n",
+						name, labels, srvresults[i], srv->nres[i]);
+				break;
+			case 5:
+				{
+					uint64_t msecs = srv->msecs, count = 0;
+
+					for(i = 0; i < SRVRESULTS; i++) count += srv->nres[i];
+					sprintf(buf,
+						"_3proxy_%s_sum{%s} %"PRIu64".%03u\n"
+						"_3proxy_%s_count{%s} %"PRIu64"\n",
+						name, labels, msecs / 1000, (unsigned)(msecs % 1000),
+						name, labels, count);
+				}
+				break;
+			default:
+				sprintf(buf,
+					"_3proxy_%s{%s,direction=\"in\"} %"PRIu64"\n"
+					"_3proxy_%s{%s,direction=\"out\"} %"PRIu64"\n",
+					name, labels, srv->trafin64,
+					name, labels, srv->trafout64);
+				break;
+		}
+		printstr(pp, buf);
+	}
+}
+
+/* The traffic counters, numbered and filtered as on the counters page. */
+static void printcountermetric(struct printparam* pp, char *buf, struct clientparam *param, int limit){
+	struct trafcount *cp;
+	int num = 0;
+
+	if(limit) printmetrichead(pp, buf, "counter_limit_bytes", "gauge", "Traffic limit of the counter");
+	else printmetrichead(pp, buf, "counter_bytes", "gauge", "Traffic the counter has counted since it was last reset");
+	for(cp = conf.trafcounter; cp; cp = cp->next, num++){
+		if(!cp->ace) continue;
+		if((param->srv->s_option || param->redirected) && !ACLmatches(cp->ace, param)) continue;
+		if(cp->ace->action == NOCOUNTIN || cp->ace->action == NOCOUNTOUT || cp->ace->action == NOCOUNTALL) continue;
+		sprintf(buf, "_3proxy_counter_%sbytes{counter=\"%d\",number=\"%u\",action=\"%s\",type=\"%s\"} %"PRIu64"\n",
+			limit? "limit_" : "",
+			num, cp->number, aceaction(cp->ace->action),
+			*rotations[cp->type] == '/'? rotations[cp->type] + 1 : rotations[cp->type],
+			limit? cp->traflim64 : cp->traf64);
+		printstr(pp, buf);
+	}
+}
+
+int op_admin_metrics(struct httpreq *r, const unsigned char *params)
+{
+	struct clientparam *param = r->param;
+	struct printparam pp;
+	char *buf;
+	int i;
+
+	buf = malloc(LINESIZE);
+	if(!buf) return 1;
+
+	pp.inbuf = 0;
+	pp.cp = param;
+
+	printstr(&pp, metrics);
+	printmetrichead(&pp, buf, "build_info", "gauge", "Version of 3proxy, the value is always 1");
+	i = sprintf(buf, "_3proxy_build_info{version=\"");
+	i += printlabel(buf + i, (char *)conf.stringtable[3]);
+	sprintf(buf + i, "\"} 1\n");
+	printstr(&pp, buf);
+
+	/* limited mode shows no services, as the services page */
+	if(!param->srv->s_option){
+		for(i = 0; srvmetrics[i].name; i++) printsrvmetric(&pp, buf, i);
+	}
+	if(conf.trafcounter){
+		printcountermetric(&pp, buf, param, 0);
+		printcountermetric(&pp, buf, param, 1);
+	}
+
+	printstr(&pp, NULL);
+	free(buf);
 	return 0;
 }
 

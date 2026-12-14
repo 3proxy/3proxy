@@ -207,7 +207,7 @@ kernel may join the segments again. In builds without splice() \fB-s\fR does the
 .br
 .B -s
  (for admin) secure, allow only secure operations, currently only traffic counters
-view without ability to reset.
+view without ability to reset, on the counters page and on the metrics page.
 .br
  (for TCP services, Linux) use splice() to pass data between the client and the
 server without copying it through 3proxy. \fB-s\fR alone splices both directions where
@@ -1750,8 +1750,59 @@ with generated content of the size asked for. For testing.
  \fBproxypass\fR - hand the request to the proxy code, which fetches it the
 way \fBproxy\fR would, see BOTH A SITE AND A PROXY.
 .br
- \fBadmin\fR, \fBadmin_counters\fR, \fBadmin_reload\fR, \fBadmin_services\fR -
-the pages of the administration interface.
+ \fBadmin\fR, \fBadmin_counters\fR, \fBadmin_reload\fR, \fBadmin_services\fR,
+\fBadmin_metrics\fR - the pages of the administration interface.
+
+.SS Metrics
+\fBadmin\fR answers \fB/M\fR and \fB/metrics\fR with what the services have
+done, as plain text in the format Prometheus reads, and \fBadmin_metrics\fR
+puts the same page on a URL of \fBhttpsrv\fR:
+.br
+ http admin_metrics * /metrics
+.br
+ httpsrv -p9090
+.br
+ The names begin with \fB_3proxy_\fR, as a name Prometheus takes may not begin
+with a digit.
+.br
+ A service is told from another by the labels \fBservice\fR, \fBaddress\fR
+and \fBport\fR, the name of the service being the one the log gives with %N.
+.br
+ \fB_3proxy_build_info\fR - the version, in the label \fBversion\fR.
+.br
+ \fB_3proxy_service_start_time_seconds\fR - when the service was started.
+.br
+ \fB_3proxy_service_clients\fR, \fB_3proxy_service_clients_max\fR - the clients
+connected now, and how many the service serves at once (\fBmaxconn\fR).
+.br
+ \fB_3proxy_service_connections_total\fR - connections accepted.
+.br
+ \fB_3proxy_service_requests_total\fR - requests, counted as they are logged, in
+the label \fBresult\fR by the class of the error code: \fBok\fR, \fBdenied\fR
+(1-10: access rules, authentication, traffic limit), \fBconnect\fR (11-19: no
+connection to the destination), \fBparent\fR (30-79: parent proxy),
+\fBaborted\fR (90-99: timeout or error on a connection made), \fBresolve\fR
+(100: host not found) and \fBfailed\fR for any other code.
+.br
+ \fB_3proxy_service_request_duration_seconds\fR - the time the requests took,
+as \fB_sum\fR and \fB_count\fR, so the mean is one divided by the other. A
+tunnel takes for as long as it is open.
+.br
+ \fB_3proxy_service_bytes_total\fR - traffic, in the label \fBdirection\fR:
+\fBin\fR from the server to the client and \fBout\fR from the client to the
+server, as %I and %O of the log.
+.br
+ \fB_3proxy_counter_bytes\fR, \fB_3proxy_counter_limit_bytes\fR - what a traffic
+counter holds and its limit. \fBcounter\fR is the place of the counter in the
+list, as on the counters page, \fBnumber\fR, \fBaction\fR and \fBtype\fR are
+what it was declared with.
+.br
+ The counts of a service begin when it starts, so they begin again after the
+configuration is reloaded, and a request is counted when it is logged, which is
+when it is finished. With \fB-s\fR the services are left out, and only the
+counters which match the client are shown, as on the counters page. The page
+names every service and its address, so access to it should be limited the way
+access to \fBadmin\fR is.
 
 .SS What a rule adds to the answer
 \fBTYPE\fR is the content type to answer with. Without it, or with \fB*\fR, the

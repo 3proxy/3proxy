@@ -289,6 +289,8 @@ static int h_proxy(int argc, unsigned char ** argv){
 		if(addhttprule("admin_counters", "*", "/C*", NULL) ||
 		   addhttprule("admin_reload", "*", "/R", NULL) ||
 		   addhttprule("admin_services", "*", "/S*", NULL) ||
+		   addhttprule("admin_metrics", "*", "/M", NULL) ||
+		   addhttprule("admin_metrics", "*", "/metrics", NULL) ||
 		   addhttprule("admin", "*", "**", NULL)){
 			fprintf(stderr, "Failed to declare the admin pages, line %d\n", linenum);
 			return 1;

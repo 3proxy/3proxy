@@ -601,6 +601,16 @@ struct hashtable {
 	uint32_t entropy;
 };
 
+/* how a request ended, for the metrics page: classes of the error code */
+#define SRVRES_OK 0
+#define SRVRES_DENIED 1		/* 1-10: access rules, authentication, traffic limit */
+#define SRVRES_CONNECT 2	/* 11-19: no connection to the destination */
+#define SRVRES_PARENT 3		/* 30-79: parent proxy */
+#define SRVRES_ABORTED 4	/* 90-99: timeout or error on a connection made */
+#define SRVRES_RESOLVE 5	/* 100: host not found */
+#define SRVRES_FAILED 6		/* anything else */
+#define SRVRESULTS 7
+
 struct srvparam {
 	struct sockfuncs so;
 	struct srvparam *next;
@@ -682,6 +692,12 @@ struct srvparam {
 	unsigned char *udpbuf2;
 	int udplen;
 	int maxheaders;		/* -M: header lines a request may have, 0: any */
+	/* for the metrics page, under counter_mutex; last, for older plugins */
+	uint64_t nconn;		/* connections accepted */
+	uint64_t nres[SRVRESULTS];	/* requests logged, by result */
+	uint64_t msecs;		/* the time they took */
+	uint64_t trafin64;	/* bytes from servers */
+	uint64_t trafout64;	/* bytes from clients */
 };
 
 struct clientparam {

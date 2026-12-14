@@ -1112,6 +1112,7 @@ static struct httpop {
 	{"admin_counters", op_admin_counters, 0, 0},
 	{"admin_reload", op_admin_reload, 0, 0},
 	{"admin_services", op_admin_services, 0, 0},
+	{"admin_metrics", op_admin_metrics, 0, 0},
 	{"proxypass", NULL, 0, 1},
 	{NULL, NULL, 0, 0}
 };
