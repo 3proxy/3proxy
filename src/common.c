@@ -726,10 +726,20 @@ int connectwithpoll(struct clientparam *param, SOCKET sock, struct sockaddr *sa,
 	        memset(fds, 0, sizeof(fds));
 	        fds[0].fd = sock;
 	        fds[0].events = POLLOUT;
-		if((param?sockpoll(&param->srv->so, param->sostate, fds, 1, to*1000):sockpoll(&so, so.state, fds, 1, to*1000)) <= 0 || !(fds[0].revents & POLLOUT) || (fds[0].revents & (POLLERR|POLLHUP))) {
-			return 13;
-		}
-		return 0;
+	if((param?sockpoll(&param->srv->so, param->sostate, fds, 1, to*1000):sockpoll(&so, so.state, fds, 1, to*1000)) <= 0 || !(fds[0].revents & POLLOUT) || (fds[0].revents & (POLLERR|POLLHUP))) {
+		return 13;
+	}
+	{
+		/* The loop reports a connect which failed as writable only, where
+		   the system also reports it as failed: the result of the connect
+		   is asked of the socket itself */
+		int err = 0;
+		socklen_t errlen = sizeof(err);
+
+		if(param? param->srv->so._getsockopt(param->sostate, sock, SOL_SOCKET, SO_ERROR, (char *)&err, &errlen)
+			: so._getsockopt(so.state, sock, SOL_SOCKET, SO_ERROR, (char *)&err, &errlen)) return 13;
+		return err? 13 : 0;
+	}
 }
 
 

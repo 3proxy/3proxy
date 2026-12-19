@@ -75,6 +75,12 @@ def run(t):
     t.eq(200, t.socks_http(plain, origin + "/echo", socks4=True).status,
          "a SOCKS4 connection")
 
+    # --- a destination which refuses the connect is refused, not reported
+    # as connected: the answer of the connect is asked of the socket, the
+    # loop only reports it as writable
+    t.ne(None, t.socks_connect(plain, "127.0.0.1", t.free_port()),
+         "a CONNECT to a port nothing listens on is refused")
+
     # --- an IPv6 address is not for a service which is IPv4 only ----------
     def socks5_ipv6_target(host, port, socks):
         with socket.create_connection(("127.0.0.1", socks), t.timeout) as s:
