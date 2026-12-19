@@ -1,4 +1,5 @@
 #!/bin/3proxy
 #daemon
 chroot /usr/local/3proxy proxy proxy
+config /conf/3proxy.cfg
 include /conf/3proxy.cfg
