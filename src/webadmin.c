@@ -7,6 +7,7 @@
 */
 
 #include "proxy.h"
+#include <stdarg.h>
 
 #define RETURN(xxx) { param->res = xxx; goto CLEANRET; }
 
@@ -313,25 +314,41 @@ char * admin_stringtable[]={
 #define counterstail admin_stringtable[7]
 
 
+/* Appends to buf, which holds used bytes and has size bytes in all,
+   without writing past its end. Returns the new length before NUL. */
+static int appendf(char *buf, int size, int used, const char *fmt, ...){
+	int n;
+	va_list ap;
+
+	if(used >= size - 1) return size - 1;
+	va_start(ap, fmt);
+	n = vsnprintf(buf + used, (size_t)(size - used), fmt, ap);
+	va_end(ap);
+	if(n < 0) return used;
+	if(n >= size - used) return size - 1;
+	return used + n;
+}
+
 static int printportlist(char *buf, int bufsize, struct portlist* pl, char * delim){
 	int printed = 0;
 
 	for(; pl; pl = pl->next){
-		if(printed > (bufsize - 64)) break;
+		if(printed >= bufsize - 1) break;
 		if(pl->startport != pl->endport)
-			printed += sprintf(buf+printed, "%hu-%hu%s", pl->startport, pl->endport, pl->next?delim:"");
+			printed = appendf(buf, bufsize, printed, "%hu-%hu%s", pl->startport, pl->endport, pl->next?delim:"");
 		else {
 /*
 			struct servent  *se=NULL;
 			if(pl->startport)se = getservbyport((int)ntohs(pl->startport), NULL);
 			printed += sprintf(buf+printed, "%hu(%s)%s", pl->startport, se?se->s_name:"unknown", pl->next?delim:"");
 */
-			printed += sprintf(buf+printed, "%hu%s", pl->startport, pl->next?delim:"");
+			printed = appendf(buf, bufsize, printed, "%hu%s", pl->startport, pl->next?delim:"");
 		}
-		if(printed > (bufsize - 64)) {
-			printed += sprintf(buf+printed, "...");
-			break;
-		}
+		if(printed >= bufsize - 1) return printed;
+	}
+	if(pl && bufsize - printed >= 4) {
+		memcpy(buf + printed, "...", 4);
+		printed += 3;
 	}
 	return printed;
 }
@@ -341,12 +358,13 @@ static int printuserlist(char *buf, int bufsize, struct userlist* ul, char * del
 	int printed = 0;
 
 	for(; ul; ul = ul->next){
-		if(printed > (bufsize - 64)) break;
-		printed += sprintf(buf+printed, "%s%s", ul->user, ul->next?delim:"");
-		if(printed > (bufsize - 64)) {
-			printed += sprintf(buf+printed, "...");
-			break;
-		}
+		if(printed >= bufsize - 1) break;
+		printed = appendf(buf, bufsize, printed, "%s%s", ul->user, ul->next?delim:"");
+		if(printed >= bufsize - 1) return printed;
+	}
+	if(ul && bufsize - printed >= 4) {
+		memcpy(buf + printed, "...", 4);
+		printed += 3;
 	}
 	return printed;
 }
@@ -357,13 +375,18 @@ int printiple(char *buf, struct iplist* ipl);
 static int printiplist(char *buf, int bufsize, struct iplist* ipl, char * delim){
 	int printed = 0;
 	for(; ipl; ipl = ipl->next){
-		if(printed > (bufsize - 128)) break;
+		if(bufsize - printed <= 128) break;
 		printed += printiple(buf+printed, ipl);
-		if(printed > (bufsize - 128)) {
-			printed += sprintf(buf+printed, "...");
-			break;
+		if(printed >= bufsize - 1) {
+			buf[bufsize - 1] = 0;
+			return bufsize - 1;
 		}
 	}
+	if(ipl && bufsize - printed >= 4) {
+		memcpy(buf + printed, "...", 4);
+		printed += 3;
+	}
+	else if(printed < bufsize) buf[printed] = 0;
 	return printed;
 }
 
@@ -449,7 +472,7 @@ void * adminchild(struct clientparam* param) {
 	if(*req == 'C') req[1] = 0;
 	else *req = 0;
  }
- sprintf(buf, ok, conf.stringtable?(char *)conf.stringtable[2]:"3proxy", conf.stringtable?(char *)conf.stringtable[2]:"3[APA3A] tiny proxy", conf.stringtable?(char *)conf.stringtable[3]:"");
+ snprintf(buf, LINESIZE, ok, conf.stringtable?(char *)conf.stringtable[2]:"3proxy", conf.stringtable?(char *)conf.stringtable[2]:"3[APA3A] tiny proxy", conf.stringtable?(char *)conf.stringtable[3]:"");
  if(*req != 'S') printstr(&pp, buf);
  switch(*req){
 	case 'C':
@@ -465,52 +488,52 @@ void * adminchild(struct clientparam* param) {
 			 }
 			 if(req[1] == 'S' && atoi(req+2) == num) cp->disabled=0;
 			 if(req[1] == 'D' && atoi(req+2) == num) cp->disabled=1;
-			 inbuf += sprintf(buf,	"<tr><td>%s</td><td>", cp->ace?aceaction(cp->ace->action):"-");
+			 inbuf = appendf(buf, LINESIZE, inbuf, "<tr><td>%s</td><td>", cp->ace?aceaction(cp->ace->action):"-");
 			 if(cp->number || cp->comment)
-				inbuf += sprintf(buf+inbuf, "%d/%s</td>" , cp->number,
+				inbuf = appendf(buf, LINESIZE, inbuf, "%d/%s</td>" , cp->number,
 						(cp->comment)?cp->comment:"&nbsp;");
 			else
-				inbuf += sprintf(buf+inbuf, " - </td>");
+				inbuf = appendf(buf, LINESIZE, inbuf, " - </td>");
 
-			inbuf += sprintf(buf+inbuf, "<td><A HREF=\'/C%c%d\'>%s</A></td><td>",
+			inbuf = appendf(buf, LINESIZE, inbuf, "<td><A HREF=\'/C%c%d\'>%s</A></td><td>",
 						(cp->disabled)?'S':'D',
 						num,
 						(cp->disabled)?"NO":"YES"
 					);
 			 if(!cp->ace || !cp->ace->users){
-				inbuf += sprintf(buf+inbuf, "<center>ANY</center>");
+				inbuf = appendf(buf, LINESIZE, inbuf, "<center>ANY</center>");
 			 }
 			 else {
-				inbuf += printuserlist(buf+inbuf, LINESIZE-800, cp->ace->users, ",<br />\r\n");
+				inbuf += printuserlist(buf+inbuf, LINESIZE-inbuf, cp->ace->users, ",<br />\r\n");
 			 }
-			 inbuf += sprintf(buf+inbuf, "</td><td>");
+			 inbuf = appendf(buf, LINESIZE, inbuf, "</td><td>");
 			 if(!cp->ace || !cp->ace->src){
-				inbuf += sprintf(buf+inbuf, "<center>ANY</center>");
+				inbuf = appendf(buf, LINESIZE, inbuf, "<center>ANY</center>");
 			 }
 			 else {
-				inbuf += printiplist(buf+inbuf, LINESIZE-512, cp->ace->src, ",<br />\r\n");
+				inbuf += printiplist(buf+inbuf, LINESIZE-inbuf, cp->ace->src, ",<br />\r\n");
 			 }
-			 inbuf += sprintf(buf+inbuf, "</td><td>");
+			 inbuf = appendf(buf, LINESIZE, inbuf, "</td><td>");
 			 if(!cp->ace || !cp->ace->dst){
-				inbuf += sprintf(buf+inbuf, "<center>ANY</center>");
+				inbuf = appendf(buf, LINESIZE, inbuf, "<center>ANY</center>");
 			 }
 			 else {
-				inbuf += printiplist(buf+inbuf, LINESIZE-512, cp->ace->dst, ",<br />\r\n");
+				inbuf += printiplist(buf+inbuf, LINESIZE-inbuf, cp->ace->dst, ",<br />\r\n");
 			 }
-			 inbuf += sprintf(buf+inbuf, "</td><td>");
+			 inbuf = appendf(buf, LINESIZE, inbuf, "</td><td>");
 			 if(!cp->ace || !cp->ace->ports){
-				inbuf += sprintf(buf+inbuf, "<center>ANY</center>");
+				inbuf = appendf(buf, LINESIZE, inbuf, "<center>ANY</center>");
 			 }
 			 else {
-				inbuf += printportlist(buf+inbuf, LINESIZE-128, cp->ace->ports, ",<br />\r\n");
+				inbuf += printportlist(buf+inbuf, LINESIZE-inbuf, cp->ace->ports, ",<br />\r\n");
 			 }
 			 if(cp->ace && (cp->ace->action == NOCOUNTIN || cp->ace->action == NOCOUNTOUT || cp->ace->action == NOCOUNTALL)) {
-			  inbuf += sprintf(buf+inbuf,	
+			  inbuf = appendf(buf, LINESIZE, inbuf,
 					"</td><td colspan=\'6\' align=\'center\'>exclude from limitation</td></tr>\r\n"
 				 );
 			 }
 			 else {
-			  inbuf += sprintf(buf+inbuf,	
+			  inbuf = appendf(buf, LINESIZE, inbuf,
 					"</td><td>%"PRIu64"</td>"
 					"<td>MB%s</td>"
 					"<td>%"PRIu64".%"PRIu64"</td>"
@@ -521,7 +544,7 @@ void * adminchild(struct clientparam* param) {
 				 (((cp->traf64/16) *10) / (64*1024))%10,
 				 cp->cleared?ctime(&cp->cleared):"never"
 				);
-			 inbuf += sprintf(buf + inbuf,
+			 inbuf = appendf(buf, LINESIZE, inbuf,
 					"<td>%s</td>"
 					"<td>%i</td>"
 					"</tr>\r\n",

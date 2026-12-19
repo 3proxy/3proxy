@@ -8,6 +8,25 @@
 
 #include "proxy.h"
 
+static int settlshost(struct clientparam * param, unsigned char * host){
+	if(!host){
+		*param->tlshost = 0;
+		return 0;
+	}
+	if(strlen((char *)host) >= sizeof(param->tlshost)) return 1;
+	strcpy((char *)param->tlshost, (char *)host);
+	return 0;
+}
+
+/* The host a TLS connection to this chain entry is verified as: the host it
+   is configured with, or none when it has no address of its own and is
+   reached at the host of the request (address 0.0.0.0), which is the host
+   verified then. */
+static int setchainhost(struct clientparam * param, struct chain * ch){
+	return settlshost(param,
+		(ch->exthost && !SAISNULL(&ch->addr))? ch->exthost : NULL);
+}
+
 static FILTER_ACTION (*ext_ssl_parent)(struct clientparam * param) = NULL;
 
 static FILTER_ACTION ssl_parent(struct clientparam * param){
@@ -26,10 +45,13 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 
 	user = redir->extuser;
 	pass = redir->extpass;
-	if (!param->srvbufsize){
-		param->srvbufsize = SRVBUFSIZE;
-		param->srvbuf = malloc(param->srvbufsize);
+	if (!param->srvbuf || param->srvbufsize < 4096){
+		unsigned want = SRVBUFSIZE;
+
+		if(want < 4096) want = 4096;
+		param->srvbuf = realloc(param->srvbuf, want);
 		if(!param->srvbuf) return 21;
+		param->srvbufsize = want;
 	}
 	buf = param->srvbuf;
 	username = buf + 2048;
@@ -41,6 +63,7 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 		}
 	}
 	if(redir->secure){
+	    if(setchainhost(param, redir)) return 21;
 	    res = ssl_parent(param);
 	    if(res != PASS) return res;
 	}
@@ -270,6 +293,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 	int r2;
 	int saved = 0;
 
+	*param->tlshost = 0;
 	if((SAISNULL(&param->req) || !*SAPORT(&param->req)) && param->operation != UDPASSOC) {
 		return 100;
 	}
@@ -351,6 +375,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 			else {
 				param->sinsr = cur->addr;
 			}
+			if(setchainhost(param, cur)) return 21;
 			if(param->operation == UDPASSOC){
 			    SOCKET s;
 			    if(cur->type != R_SOCKS5 && cur->type != R_SOCKS5P) return 70;
@@ -396,7 +421,10 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 					param->extpassword = (unsigned char *)strdup((char *)((*cur->extuser == '*' && param->password)?param->password : cur->extpass));
 				}
 			}
-			if(redir->secure) return ssl_parent(param);
+			if(redir->secure){
+			    if(setchainhost(param, redir)) return 21;
+			    return ssl_parent(param);
+			}
 			return 0;
 		}
 		connected = 1;

@@ -74,6 +74,7 @@ void param2hash_search(const struct hashtable *ht, void *index, uint8_t *hash){
 	mdh_free(bctx);
     }
     memcpy(param->hash, hash, ht->hash_size);
+    param->hashvalid = 1;
 }
 
 struct hashtable dns_table = {char_index2hash, char_index2hash, 4, 32};

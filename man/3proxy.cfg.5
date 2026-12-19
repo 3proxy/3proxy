@@ -660,7 +660,11 @@ NB: there is no password check; the name may be spoofed.
  \fBstrong\fR - username/password authentication required. It will work with
 SOCKSv5, FTP, POP3 and HTTP proxy. 
 .br
- \fBcache\fR - cached authentication, may be used with \'authcache\'.
+ \fBcache\fR - cached authentication, may be used with \'authcache\'. A service
+puts a successful authentication in the cache only when its \fBauth\fR line
+contains \fBcache\fR or \fBcacheacl\fR. A service with \fBauth strong\fR alone
+does not fill the cache for a \fBcacheacl\fR service, use \fBcache strong\fR
+instead.
 .br
  \fBcacheacl\fR - cached authentication, same as \fBcache\fR but the ACL
 authorization result is also cached and not re-evaluated on each request. Faster
@@ -1394,7 +1398,13 @@ SSL/TLS can be used for:
 \fItls_version\fR - TLS server maximum TLS version
 .br
 .BR ssl_client_verify
-- verify the certificate for the upstream server (used with ssl_mitm or ssl_cli)
+- verify the certificate for the upstream server (used with ssl_mitm or
+ssl_cli): it must be signed by a trusted CA and name the host asked for, or the
+IP address of the target when the target is given as one. The name checked, and
+sent as SNI, is the one \fBssl_client_sni\fR gives when it is set, else the host
+asked for. A secure parent (\fBssl_client_mode\fR 3) is checked as the parent it
+is configured with, or, when its address is 0.0.0.0, as the host of the request.
+A parent on a Unix socket has no host name and needs \fBssl_client_sni\fR.
 .br
 .BR ssl_client_no_verify
 - do not verify the certificate for the upstream server (default)
@@ -1427,7 +1437,9 @@ SSL/TLS can be used for:
 \fI/path/to/castore\fR - CA store for ssl_client_verify (OpenSSL 3.0+)
 .br
 .BR ssl_client_sni
-\fIhostname\fR - SNI hostname to send to upstream server
+\fIhostname\fR - the name of the upstream server: sent to it as SNI and, with
+\fBssl_client_verify\fR, the name its certificate is checked against, instead of
+the host asked for
 .br
 .BR ssl_client_alpn
 \fIprotocol1 protocol2 ...\fR - ALPN protocols to negotiate with upstream server

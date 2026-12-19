@@ -50,8 +50,10 @@ void * udppmchild(struct clientparam* param) {
 	if(authres) { RETURN(authres); }
 	if((authres = udpbind(param))) { RETURN(authres); }
 	if(!param->srv->s_option)hashadd(&udp_table, param, &param, MAX_COUNTER_TIME);
-	if(!param->srvbuf){
-	    if(!(param->srvbuf = malloc(UDPBUFSIZE)))RETURN(11);
+	if(!param->srvbuf || param->srvbufsize < UDPBUFSIZE){
+	    unsigned char *newbuf = realloc(param->srvbuf, UDPBUFSIZE);
+	    if(!newbuf) RETURN(11);
+	    param->srvbuf = newbuf;
 	    param->srvbufsize = UDPBUFSIZE;
 	}
 	if(!param->bandlimfunc || !(*param->bandlimfunc)(param, 0, param->srv->udplen)){

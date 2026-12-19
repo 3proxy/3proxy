@@ -689,6 +689,11 @@ struct clientparam {
 	int udp_nhops;
 	struct ace *lastace;
 	time_t time_start;
+	/* param->hash was computed by cacheauth for this authentication */
+	int hashvalid;
+	/* the host of the parent being connected to, for TLS verification
+	   and SNI when it is not the destination */
+	unsigned char tlshost[256];
 };
 
 struct filemon {
