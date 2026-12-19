@@ -28,6 +28,12 @@ static int setchainhost(struct clientparam * param, struct chain * ch){
 
 int clientnegotiate(struct chain * redir, struct clientparam * param, struct sockaddr * addr, unsigned char * hostname){
 	unsigned char *buf;
+	/* Where the replies of the parent are read to. They must not be read
+	   into the buffer they are taken from: a reply which is not all in that
+	   buffer when it is read has what was read of it first overwritten as
+	   the rest comes in. The request has been sent by then, so the second
+	   half of its buffer is free to be taken. */
+	unsigned char *rbuf;
 	unsigned char *username;
 	int res;
 	int len=0;
@@ -35,8 +41,18 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 
 	user = redir->extuser;
 	pass = redir->extpass;
-	if(param->srvbufsize < 4096 && bufroom(param, SERVER, 4096)) return 21;
+	/* The negotiation speaks through the connection's own buffer, which
+	   nothing gives back while it is in use. A bigger one a filter took is
+	   given back here: a read below would give it back in its middle, with
+	   the reply being read into it. What is unread in it belongs to a
+	   server connection which is over. */
+	bufrelease(param, SERVER);
+	if(param->srvbuf != param->srvbufdata){
+		param->srvinbuf = param->srvoffset;
+		bufrelease(param, SERVER);
+	}
 	buf = param->srvbuf;
+	rbuf = buf + 1024;
 	username = buf + 2048;
 	if(user) {
 		if (*user == '*') {
@@ -85,10 +101,10 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 				return 31;
 			param->statssrv64+=len;
 			param->nwrites++;
-			if((res = sockgetlinebuf(param, SERVER,buf,13,'\n',param->srv->timeouts[CHAIN_TO])) < 13)
+			if((res = sockgetlinebuf(param, SERVER, rbuf,13,'\n',param->srv->timeouts[CHAIN_TO])) < 13)
 				return 32;
-			if(buf[9] != '2') return 33;
-			while((res = sockgetlinebuf(param, SERVER,buf,1023,'\n', param->srv->timeouts[CHAIN_TO])) > 2);
+			if(rbuf[9] != '2') return 33;
+			while((res = sockgetlinebuf(param, SERVER, rbuf,1023,'\n', param->srv->timeouts[CHAIN_TO])) > 2);
 			if(res <= 0) return 34;
 			return 0;
 		}
@@ -123,10 +139,10 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 			}
 			param->statssrv64+=len;
 			param->nwrites++;
-			if((len = sockgetlinebuf(param, SERVER, buf, (redir->type == R_SOCKS4B)? 3:8, EOF, param->srv->timeouts[CHAIN_TO])) != ((redir->type == R_SOCKS4B)? 3:8)){
+			if((len = sockgetlinebuf(param, SERVER, rbuf, (redir->type == R_SOCKS4B)? 3:8, EOF, param->srv->timeouts[CHAIN_TO])) != ((redir->type == R_SOCKS4B)? 3:8)){
 				return 42;
 			}
-			if(buf[1] != 90) {
+			if(rbuf[1] != 90) {
 				return 43;
 			}
 
@@ -149,16 +165,16 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 			}
 			param->statssrv64+=user?4:3;
 			param->nwrites++;
-			if(sockgetlinebuf(param, SERVER, buf, 2, EOF, param->srv->timeouts[CHAIN_TO]) != 2){
+			if(sockgetlinebuf(param, SERVER, rbuf, 2, EOF, param->srv->timeouts[CHAIN_TO]) != 2){
 				return 52;
 			}
-			if(buf[0] != 5) {
+			if(rbuf[0] != 5) {
 				return 53;
 			}
-			if(buf[1] != 0 && !(buf[1] == 2 && user)){
+			if(rbuf[1] != 0 && !(rbuf[1] == 2 && user)){
 				return 54;
 			}
-			if(buf[1] == 2){
+			if(rbuf[1] == 2){
 				buf[inbuf++] = 1;
 				buf[inbuf] = (unsigned char)strlen((char *)user);
 				memcpy(buf+inbuf+1, user, buf[inbuf]);
@@ -171,10 +187,10 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 				}
 				param->statssrv64+=inbuf;
 				param->nwrites++;
-				if(sockgetlinebuf(param, SERVER, buf, 2, EOF, 60) != 2){
+				if(sockgetlinebuf(param, SERVER, rbuf, 2, EOF, 60) != 2){
 					return 55;
 				}
-				if(buf[0] != 1 || buf[1] != 0) {
+				if(rbuf[0] != 1 || rbuf[1] != 0) {
 					return 56;
 				}
 			}
@@ -209,28 +225,28 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 			}
 			param->statssrv64+=len;
 			param->nwrites++;
-			if(sockgetlinebuf(param, SERVER, buf, 4, EOF, param->srv->timeouts[CHAIN_TO]) != 4){
+			if(sockgetlinebuf(param, SERVER, rbuf, 4, EOF, param->srv->timeouts[CHAIN_TO]) != 4){
 				return 57;
 			}
-			if(buf[0] != 5) {
+			if(rbuf[0] != 5) {
 				return 53;
 			}
-			if(buf[1] != 0) {
-				return 60 + (buf[1] % 10);
+			if(rbuf[1] != 0) {
+				return 60 + (rbuf[1] % 10);
 			}
-			atyp = buf[3];
-			switch (buf[3]) {
+			atyp = rbuf[3];
+			switch (rbuf[3]) {
 			case 1:
-			    if (redir->type == R_SOCKS5B ||  sockgetlinebuf(param, SERVER, buf, 6, EOF, param->srv->timeouts[CHAIN_TO]) == 6)
+			    if (redir->type == R_SOCKS5B ||  sockgetlinebuf(param, SERVER, rbuf, 6, EOF, param->srv->timeouts[CHAIN_TO]) == 6)
 				    break;
 			    return 59;
 			case 3:
-			    if (sockgetlinebuf(param, SERVER, buf, 1, EOF, param->srv->timeouts[CHAIN_TO]) != 1) return 59;
-			    len = (unsigned char)buf[0];
-			    if (sockgetlinebuf(param, SERVER, buf, len + 2, EOF, param->srv->timeouts[CHAIN_TO]) != len + 2) return 59;
+			    if (sockgetlinebuf(param, SERVER, rbuf, 1, EOF, param->srv->timeouts[CHAIN_TO]) != 1) return 59;
+			    len = (unsigned char)rbuf[0];
+			    if (sockgetlinebuf(param, SERVER, rbuf, len + 2, EOF, param->srv->timeouts[CHAIN_TO]) != len + 2) return 59;
 			    break;
 			case 4:
-			    if (sockgetlinebuf(param, SERVER, buf, 18, EOF, param->srv->timeouts[CHAIN_TO]) == 18)
+			    if (sockgetlinebuf(param, SERVER, rbuf, 18, EOF, param->srv->timeouts[CHAIN_TO]) == 18)
 				    break;
 			    return 59;
 			default:
@@ -241,16 +257,36 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 				memset(relay, 0, sizeof(*relay));
 				if (atyp == 1) {
 					*SAFAMILY(relay) = AF_INET;
-					memcpy(SAADDR(relay), buf, 4);
-					memcpy(SAPORT(relay), buf + 4, 2);
+					memcpy(SAADDR(relay), rbuf, 4);
+					memcpy(SAPORT(relay), rbuf + 4, 2);
 					if (param->udp_nhops == 0) {
 					    param->sinsr = *relay;
 					}
 					param->udp_nhops++;
 				} else if (atyp == 4) {
 					*SAFAMILY(relay) = AF_INET6;
-					memcpy(SAADDR(relay), buf, 16);
-					memcpy(SAPORT(relay), buf + 16, 2);
+					memcpy(SAADDR(relay), rbuf, 16);
+					memcpy(SAPORT(relay), rbuf + 16, 2);
+					if (param->udp_nhops == 0) param->sinsr = *relay;
+					param->udp_nhops++;
+				} else if (atyp == 3) {
+					/* the relay is named: it is resolved as an address of the
+					   family the parent was reached in, the family of the UDP
+					   socket; a name which is no address leaves the reply
+					   unusable */
+					unsigned char name[256];
+					int family;
+
+					memcpy(name, rbuf, len);
+					name[len] = 0;
+					family = 46;
+					if(*SAFAMILY(&redir->addr) == AF_INET) family = 4;
+#ifndef NOIPV6
+					else if(*SAFAMILY(&redir->addr) == AF_INET6) family = 6;
+#endif
+					if(badhostname((char *)name) ||
+					   !getip46(family, name, (struct sockaddr *)relay)) return 59;
+					memcpy(SAPORT(relay), rbuf + len, 2);
 					if (param->udp_nhops == 0) param->sinsr = *relay;
 					param->udp_nhops++;
 				}

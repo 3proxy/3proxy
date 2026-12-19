@@ -56,7 +56,11 @@
 
 /* How much of a connection's buffer is read into at once: all of it, or
    less if the service was told so with -b. */
-#define SRVBUFSIZE(srv) (((srv)->bufsize > 0 && (srv)->bufsize < CLIENTBUFSIZE)? (unsigned)(srv)->bufsize : CLIENTBUFSIZE)
+/* The buffer of a connection, as -b gives its size. A -b below
+   NEGOTIATIONMIN is raised to it: the negotiation with a parent writes into
+   the buffer up to its offset 2305. */
+#define NEGOTIATIONMIN 4096
+#define SRVBUFSIZE(srv) (((srv)->bufsize >= NEGOTIATIONMIN && (srv)->bufsize < CLIENTBUFSIZE)? (unsigned)(srv)->bufsize : ((srv)->bufsize > 0 && (srv)->bufsize < NEGOTIATIONMIN)? (unsigned)NEGOTIATIONMIN : CLIENTBUFSIZE)
 
 
 #ifdef _WIN32
