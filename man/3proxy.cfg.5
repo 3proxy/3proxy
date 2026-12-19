@@ -2090,6 +2090,18 @@ answering something other than the file, so it is never turned into a 304.
 .br
  http reply * /down** 503 "Retry-After: 30"
 
+.BR http_cache_size
+\fIBYTES\fR
+.br
+ Maximum total size of files the \fBhttp cache\fR operations keep in memory.
+A suffix \fBk\fR, \fBm\fR or \fBg\fR may be used. The default is 16 megabytes;
+\fB0\fR disables caching and serves cached rules as \fBfile\fR would. Files
+larger than this limit are served as \fBfile\fR would, and the oldest entries
+are evicted when the cache is full. A successful configuration reload clears
+the cache.
+.br
+ http_cache_size 16M
+
 .BR http_content_type
 \fIEXTENSION TYPE\fR
 .br

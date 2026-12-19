@@ -161,6 +161,10 @@ typedef struct _3proxy_sem_s {
    one for it. */
 #define CLIENTBUFSIZE 16384
 #define CLIENTTMPBUFSIZE 8192
+/* Total file bytes the httpsrv cache may hold; http_cache_size overrides it. */
+#ifndef DEFAULT_HTTP_CACHE_SIZE
+#define DEFAULT_HTTP_CACHE_SIZE (16 * 1024 * 1024)
+#endif
 /* The defaults of minlogqueue and maxlogqueue: the lines a log's queue
    keeps slots for, and holds at most; -D at build time sets others. */
 #ifndef LOGQUEUEMIN
@@ -990,6 +994,7 @@ struct extparam {
 		demon, maxchild, backlog, version, noforce, bandlimver, parentretries;
 	unsigned authcachetype, authcachetime;
 	int filtermaxsize;
+	uint64_t http_cache_size;	/* total bytes kept by the httpsrv cache */
 	int poolmax, pooltimeout;	/* threadpool: idle workers kept, -1 automatic */
 	int loops;		/* threads serving clients on event loops, 0: a CPU each */
 	int loopmode;		/* services from here on serve clients on loops: 1, and
