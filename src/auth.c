@@ -116,6 +116,8 @@ int doauth(struct clientparam * param){
 	int ret = 0;
 
 	if(param->preauth == 1 && !param->srv->acl) param->dstindep = 1;
+	/* only a key computed by cacheauth may be stored */
+	param->hashvalid = 0;
 	for(authfuncs=param->srv->authfuncs; authfuncs; authfuncs=authfuncs->next){
 		res = authfuncs->authenticate?(*authfuncs->authenticate)(param):0;
 		if(!res) {
@@ -125,7 +127,7 @@ int doauth(struct clientparam * param){
 			/* A UDP ASSOCIATE is pre-authorized without looking at the
 			   destination its rules depend on, so its verdict holds for
 			   that association alone and is not kept for later requests. */
-			if(param->srv->authcachetype && param->preauth != 1 && authfuncs->authenticate && authfuncs->authenticate != cacheauth && *param->username && (!(param->srv->authcachetype&4) || (!param->pwtype && *param->password))){
+			if(param->srv->authcachetype && param->hashvalid && param->preauth != 1 && authfuncs->authenticate && authfuncs->authenticate != cacheauth && *param->username && (!(param->srv->authcachetype&4) || (!param->pwtype && *param->password))){
 			    struct authcache ac={.username=""};
 
 			    strncpy((char *)ac.username, (char *)param->username, 64);

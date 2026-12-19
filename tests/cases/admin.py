@@ -94,3 +94,21 @@ def run(t):
         admin -p{t.free_port()}
     """)
     t.contains(output, "Unknown command", "the writable command is rejected")
+
+    # --- a counter whose row is larger than the page buffer is cut short ---
+    big = t.free_port()
+    users = ",".join(f"u{i:04d}" for i in range(2500))
+    srcs = ",".join(f"10.{i // 256}.{i % 256}.1/32" for i in range(800))
+    dsts = ",".join(f"192.168.{i // 256}.{i % 256}" for i in range(800))
+    ports = ",".join(str(1000 + i) for i in range(1000))
+    t.start("admin_big", f"""
+        log
+        auth iponly
+        allow *
+        countin 1 D 100 {users} {srcs} {dsts} {ports} *
+        admin -p{big}
+    """, ports=[big])
+    r = t.http(f"http://127.0.0.1:{big}/C")
+    t.eq(200, r.status, "a counter too large for the page is still answered")
+    t.eq(200, t.http(f"http://127.0.0.1:{big}/").status,
+         "and the admin service stays alive")

@@ -75,6 +75,21 @@ def run(t):
     t.eq(200, t.socks_http(plain, origin + "/echo", socks4=True).status,
          "a SOCKS4 connection")
 
+    # --- an IPv6 address is not for a service which is IPv4 only ----------
+    def socks5_ipv6_target(host, port, socks):
+        with socket.create_connection(("127.0.0.1", socks), t.timeout) as s:
+            s.settimeout(t.timeout)
+            s.sendall(b"\x05\x01\x00")
+            if recvall(s, 2) != b"\x05\x00":
+                return None
+            s.sendall(b"\x05\x01\x00\x04" + socket.inet_pton(socket.AF_INET6, host) +
+                      struct.pack("!H", port))
+            reply = recvall(s, 4)
+            return reply[1] if len(reply) > 1 else None
+
+    t.eq(8, socks5_ipv6_target("::ffff:127.0.0.1", srv, sks),
+         "a service without -6 refuses an IPv6 target address")
+
     # --- the UDP association, and what goes through it ---------------------
     # Binding the association is one thing; carrying a datagram is what it
     # is for.

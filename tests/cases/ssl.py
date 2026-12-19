@@ -4,6 +4,8 @@ The key material is generated for the run, so nothing long-lived lives in
 the tree. Cases skip when the build has no TLS or openssl is missing.
 """
 
+import socket
+
 
 def _no_tls(t, server):
     """True when the binary rejected the TLS commands in a configuration."""
@@ -203,3 +205,147 @@ def run(t):
     t.contains(tunnelled, "intercepted.test", "the tunnel logs the CONNECT target")
     t.not_contains(tunnelled, "/secret/page",
                    "a tunnelled request keeps its URI out of the log")
+
+    t.stop_all()
+
+    # --- ssl_cli verifies the target host; ssl_client_sni names the upstream --
+    tls_origin = t.free_port()
+    t.start("ssl_verify_origin", f"""
+        log
+        ssl_server_cert {certs.server}
+        ssl_server_key {certs.server_key}
+        ssl_serv
+        auth iponly
+        allow *
+        http echo * /echo**
+        httpsrv -p{tls_origin}
+    """, ports=[tls_origin])
+
+    plain_origin = t.free_port()
+    t.start("ssl_verify_plain", f"""
+        log
+        auth iponly
+        allow *
+        http echo * /echo**
+        httpsrv -p{plain_origin}
+    """, ports=[plain_origin])
+
+    def connect_status(proxy_port, host, dest_port):
+        with socket.create_connection(("127.0.0.1", proxy_port), t.timeout) as s:
+            s.settimeout(t.timeout)
+            s.sendall(f"CONNECT {host}:{dest_port} HTTP/1.1\r\n"
+                      f"Host: {host}:{dest_port}\r\n\r\n".encode())
+            head = b""
+            while b"\r\n" not in head:
+                piece = s.recv(4096)
+                if not piece:
+                    break
+                head += piece
+            try:
+                return int(head.split()[1])
+            except (IndexError, ValueError):
+                return None
+
+    verify = t.free_port()
+    verify_sni = t.free_port()
+    verify_missing = t.free_port()
+    t.start("ssl_verify_cli", f"""
+        log
+        nserver 127.0.0.1
+        nscache 1024
+        nsrecord sni.test 127.0.0.1
+        nsrecord wrong.example 127.0.0.1
+        nsrecord missing.test 127.0.0.1
+        ssl_client_ca_file {certs.ca}
+        ssl_client_verify
+        ssl_cli
+        auth iponly
+        allow *
+        proxy -p{verify}
+
+        flush
+        ssl_client_sni sni.test
+        auth iponly
+        allow *
+        proxy -p{verify_sni}
+
+        flush
+        ssl_client_sni missing.test
+        auth iponly
+        allow *
+        proxy -p{verify_missing}
+    """, ports=[verify, verify_sni, verify_missing])
+
+    t.ne(200, connect_status(verify, "wrong.example", tls_origin),
+         "ssl_cli refuses a certificate for another host")
+    t.eq(200, connect_status(verify, "sni.test", tls_origin),
+         "ssl_cli accepts a certificate for the target host")
+    t.eq(200, connect_status(verify, "127.0.0.1", tls_origin),
+         "and one naming the IP of a target asked for by its IP")
+    t.eq(200, connect_status(verify_sni, "wrong.example", tls_origin),
+         "with ssl_client_sni the upstream is verified as that name")
+    t.ne(200, connect_status(verify_missing, "sni.test", tls_origin),
+         "a certificate which does not name the ssl_client_sni is refused")
+
+    # --- a secure parent is verified as the parent, not as the target -------
+    parent = t.free_port()
+    t.start("ssl_verify_parent", f"""
+        log
+        nserver 127.0.0.1
+        nscache 1024
+        nsrecord sni.test 127.0.0.1
+        nsrecord wrong.example 127.0.0.1
+        ssl_server_cert {certs.server}
+        ssl_server_key {certs.server_key}
+        ssl_serv
+        auth iponly
+        allow *
+        proxy -p{parent}
+    """, ports=[parent])
+
+    parent_good = t.free_port()
+    parent_bad = t.free_port()
+    parent_any = t.free_port()
+    t.start("ssl_verify_parent_cli", f"""
+        log
+        nserver 127.0.0.1
+        nscache 1024
+        nsrecord sni.test 127.0.0.1
+        nsrecord wrong.example 127.0.0.1
+        ssl_client_mode 3
+        ssl_client_ca_file {certs.ca}
+        ssl_client_verify
+        ssl_cli
+        auth iponly
+        allow *
+        parent 1000 connects sni.test {parent}
+        proxy -p{parent_good}
+
+        flush
+        auth iponly
+        allow *
+        parent 1000 connects wrong.example {parent}
+        proxy -p{parent_bad}
+
+        flush
+        auth iponly
+        allow *
+        parent 1000 connects 0.0.0.0 {parent}
+        proxy -p{parent_any}
+    """, ports=[parent_good, parent_bad, parent_any])
+
+    url = f"http://127.0.0.1:{plain_origin}/echo"
+    t.eq(200, t.http(url, proxy=f"127.0.0.1:{parent_good}").status,
+         "a secure parent with a matching certificate is accepted")
+    t.ne(200, t.http(url, proxy=f"127.0.0.1:{parent_bad}").status,
+         "a secure parent with a certificate for another host is refused")
+    # a parent with address 0.0.0.0 is reached at the host of the request, so
+    # that is the host its certificate is checked against
+    t.eq(200, t.http(url, proxy=f"127.0.0.1:{parent_any}").status,
+         "a parent with address 0.0.0.0 is verified as the IP of the request")
+    t.eq(200, t.http(f"http://sni.test:{plain_origin}/echo",
+                     proxy=f"127.0.0.1:{parent_any}").status,
+         "and as the host name of the request")
+    t.ne(200, t.http(f"http://wrong.example:{plain_origin}/echo",
+                     proxy=f"127.0.0.1:{parent_any}").status,
+         "and is refused when its certificate does not name the host of the request")

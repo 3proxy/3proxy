@@ -288,9 +288,28 @@ static int ssl_poll(void *state, struct pollfd *fds, nfds_t nfds, int timeout){
 SSL_CONN ssl_handshake_to_server(SOCKET s, char * hostname, SSL_CONFIG *config, SSL_CERT *server_cert, char **errSSL)
 {
     int err = 0;
+    int isip = 0;
+    /* The name the upstream server is known by: the configured
+       ssl_client_sni, else the host asked for. It is sent as SNI and, with
+       ssl_client_verify, the certificate is checked against it. */
+    const char *name;
     ssl_conn *conn;
 
     *errSSL = NULL;
+    name = (config->client_sni && *config->client_sni)? config->client_sni : hostname;
+    if(config->client_verify && (!name || !*name)){
+	*errSSL = (char *)"no hostname to verify";
+	return NULL;
+    }
+    if(name && *name){
+	int af = afdetect((unsigned char *)name);
+
+	isip = (af == AF_INET
+#ifndef NOIPV6
+		|| af == AF_INET6
+#endif
+	);
+    }
 
     conn = (ssl_conn *)malloc(sizeof(ssl_conn));
     if ( conn == NULL ){
@@ -302,11 +321,19 @@ SSL_CONN ssl_handshake_to_server(SOCKET s, char * hostname, SSL_CONFIG *config, 
 	free(conn);
 	return NULL;
     }
-    if(hostname && *hostname && config->client_verify){
+    if(name && *name && config->client_verify){
         X509_VERIFY_PARAM *param;
+	int set;
 
         param = SSL_get0_param(conn->ssl);
-        X509_VERIFY_PARAM_set1_host(param, hostname, strlen(hostname));
+	set = isip? X509_VERIFY_PARAM_set1_ip_asc(param, name)
+		  : X509_VERIFY_PARAM_set1_host(param, name, strlen(name));
+	/* without a name to check against the chain alone would be verified */
+	if(!set){
+	    ssl_conn_free(conn);
+	    *errSSL = (char *)"cannot set the name to verify";
+	    return NULL;
+	}
     }
 
     if(!SSL_set_fd(conn->ssl, s)){
@@ -315,7 +342,8 @@ SSL_CONN ssl_handshake_to_server(SOCKET s, char * hostname, SSL_CONFIG *config, 
 	return NULL;
     }
 #if OPENSSL_VERSION_NUMBER >= 0x0090806fL
-    if(hostname && *hostname)SSL_set_tlsext_host_name(conn->ssl, hostname);
+    if(name && *name && !isip)
+	SSL_set_tlsext_host_name(conn->ssl, name);
 #endif
 
     do {
@@ -469,11 +497,28 @@ static int ssl_splicetls(struct clientparam *param, SOCKET s){
 }
 #endif
 
-SSL_CONN dosrvcon(struct clientparam* param, SSL_CERT* cert){
+static const char * ssl_destination_name(struct clientparam *param, char *buf, size_t size){
+ if(*param->hostname) return (char *)param->hostname;
+ if(*SAFAMILY(&param->req) == AF_INET
+#ifndef NOIPV6
+	 || *SAFAMILY(&param->req) == AF_INET6
+#endif
+ ){
+	myinet_ntop(*SAFAMILY(&param->req), SAADDR(&param->req), buf, size);
+	return buf;
+ }
+ return NULL;
+}
+
+SSL_CONN dosrvcon(struct clientparam* param, SSL_CERT* cert, const char *target){
  SSL_CONN ServerConn;
  char *errSSL=NULL;
+ char destbuf[64];
+ const char *hostname = target;
 
- ServerConn = ssl_handshake_to_server(param->remsock, (char *)param->hostname, PCONF, cert, &errSSL);
+ /* target: NULL names the destination asked for, "" names nothing */
+ if(!hostname) hostname = ssl_destination_name(param, destbuf, sizeof(destbuf));
+ ServerConn = ssl_handshake_to_server(param->remsock, (char *)hostname, PCONF, cert, &errSSL);
  if ( ServerConn == NULL) {
 	if(ServerConn) ssl_conn_free(ServerConn);
 	param->res = 8011;
@@ -494,7 +539,7 @@ int domitm(struct clientparam* param){
  SSL_CONN ServerConn, ClientConn;
  char *errSSL=NULL;
 
- ServerConn = dosrvcon(param, &ServerCert);
+ ServerConn = dosrvcon(param, &ServerCert, NULL);
  if(!ServerConn) return 1;
  FakeCert = ssl_copy_cert(ServerCert, PCONF);
  _ssl_cert_free(ServerCert);
@@ -523,17 +568,21 @@ int domitm(struct clientparam* param){
  return 0;
 }
 
-int docli(struct clientparam* param){
+int docli(struct clientparam* param, int parent){
 
  SSL_CONN ServerConn;
  SSL_CERT ServerCert=NULL;
- unsigned char hostname[HOSTNAMELEN];
+ const char *target = NULL;
 
- /* the name given to the server is the configured one, if any */
- memcpy(hostname, param->hostname, sizeof(hostname));
- if(PARAMSTR(param, hostname, PCONF->client_sni)) *param->hostname = 0;
- ServerConn = dosrvcon(param, &ServerCert);
- memcpy(param->hostname, hostname, sizeof(hostname));
+ /* A parent is verified as the parent it is, not as the destination
+    asked for through it. A parent on a Unix socket has no host: only
+    ssl_client_sni names it, so ssl_client_verify refuses it and no SNI is
+    sent without one. */
+ if(parent && *param->tlshost){
+  target = strncmp((char *)param->tlshost, "unix:", 5)?
+	   (const char *)param->tlshost : "";
+ }
+ ServerConn = dosrvcon(param, &ServerCert, target);
  _ssl_cert_free(ServerCert);
 
  if(!ServerConn) return 1;
@@ -869,7 +918,7 @@ static FILTER_ACTION ssl_filter_client(void *fo, struct clientparam * param, voi
 
 static FILTER_ACTION ssl_filter_connect(void *fc, struct clientparam * param){
 	if(PCONF->cli && !PCONF->client_mode) {
-	    if(docli(param)) {
+	    if(docli(param, 1)) {
 		return REJECT;
 	    }
 	}
@@ -878,7 +927,7 @@ static FILTER_ACTION ssl_filter_connect(void *fc, struct clientparam * param){
 
 static FILTER_ACTION ssl_filter_afterauth(void *fc, struct clientparam * param){
 	if(PCONF->cli && PCONF->client_mode == 1) {
-	    if(docli(param)) {
+	    if(docli(param, 1)) {
 		return REJECT;
 	    }
 	}
@@ -896,7 +945,7 @@ static FILTER_ACTION ssl_filter_predata(void *fc, struct clientparam * param){
 	    return CONTINUE;
 	}
 	else if(PCONF->cli && PCONF->client_mode == 2) {
-	    if(docli(param)) {
+	    if(docli(param, 0)) {
 		return REJECT;
 	    }
 	}
@@ -905,7 +954,7 @@ static FILTER_ACTION ssl_filter_predata(void *fc, struct clientparam * param){
 
 static FILTER_ACTION ssl_parent(struct clientparam * param){
 	if(PCONF->cli && PCONF->client_mode == 3) {
-	    if(docli(param)) {
+	    if(docli(param, 1)) {
 		return REJECT;
 	    }
 	}

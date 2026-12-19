@@ -935,6 +935,13 @@ struct clientparam {
 			password[USERNAMELEN],
 			extusername[USERNAMELEN],
 			extpassword[USERNAMELEN];
+	/* Added at the end of what plugins see, so the fields above keep
+	   their offsets for a plugin built against an older header. */
+	/* param->hash was computed by cacheauth for this authentication */
+	int	hashvalid;
+	/* the host of the parent being connected to, for TLS verification
+	   and SNI when it is not the destination */
+	unsigned char	tlshost[HOSTNAMELEN];
 	/* The filters this connection runs, which a new connection makes for
 	   itself: the service's are not copied to it. Ordered for each stage. */
 	struct filterp	filters[MAX_FILTERS],

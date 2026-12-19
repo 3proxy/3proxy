@@ -290,7 +290,13 @@ CLEANRET:
 		sin = param->srv->intNat;
 		*SAPORT(&sin) = port;
 	    }
-	}    
+	}
+	/* a Unix socket parent has no IP address to report, and sockaddr_un
+	   must not be encoded as IPv6: the client is told 0.0.0.0:0 instead */
+	if(*SAFAMILY(&sin) != AF_INET && *SAFAMILY(&sin) != AF_INET6){
+		memset(&sin, 0, sizeof(sin));
+		*SAFAMILY(&sin) = AF_INET;
+	}
 #if SOCKSTRACE > 0
 myinet_ntop(*SAFAMILY(&sin), SAADDR(&sin), tracebuf, SASIZE(&sin));
 fprintf(stderr, "Sending confirmation to client with code %d for %s with %s:%hu\n",
