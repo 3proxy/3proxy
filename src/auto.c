@@ -15,7 +15,7 @@ void * autochild(struct clientparam* param) {
     len = sockfillbuf(param, CLIENT, 1, CONNECTION_S);
     if (len != 1){
 	param->res = 801;
-	dolog(param, (unsigned char *)"");
+	dologrequest(param, (unsigned char *)"");
 	return 0;
     }
     if(*param->clibuf == 4 || *param->clibuf == 5) {

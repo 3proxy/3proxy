@@ -234,7 +234,7 @@ kernel may join the segments again. In builds without splice() \fB-s\fR does the
 .br
 .B -s
  (for admin) secure, allow only secure operations, currently only traffic counters
-view without ability to reset.
+view without ability to reset, on the counters page and the metrics page.
 .br
  (for TCP services, Linux) use splice() to pass data between the client and the
 server without copying it through 3proxy. \fB-s\fR alone splices both directions where
@@ -2000,8 +2000,27 @@ with generated content of the size asked for. For testing.
  \fBproxypass\fR - hand the request to the proxy code, which fetches it the
 way \fBproxy\fR would, see BOTH A SITE AND A PROXY.
 .br
- \fBadmin\fR, \fBadmin_counters\fR, \fBadmin_reload\fR, \fBadmin_services\fR -
-the pages of the administration interface.
+ \fBadmin\fR, \fBadmin_counters\fR, \fBadmin_reload\fR, \fBadmin_services\fR,
+\fBadmin_metrics\fR - the pages of the administration interface.
+
+.SS Metrics
+\fBadmin\fR answers \fB/M\fR and \fB/metrics\fR with what the services have
+done, as plain text in the format Prometheus reads. \fBadmin_metrics\fR puts the
+same page on a URL of \fBhttpsrv\fR:
+.br
+ http admin_metrics * /metrics
+.br
+ httpsrv -p9090
+.br
+Metric names begin with \fB_3proxy_\fR. Services are labelled with
+\fBservice\fR, \fBaddress\fR and \fBport\fR. The connection and traffic
+counters belong to the listening socket and survive a configuration reload;
+requests are counted when they are logged, with the result class in \fBresult\fR
+and their duration as a summary. Traffic counters are exported as
+\fBcounter_bytes\fR and \fBcounter_limit_bytes\fR.
+With \fB-s\fR the services are omitted and only counters matching the client
+are shown. The page names every service and its address, so access to it must
+be limited the way access to \fBadmin\fR is.
 
 .SS What a rule adds to the answer
 \fBTYPE\fR is the content type to answer with. Without it, or with \fB*\fR, the
@@ -2033,6 +2052,18 @@ answering something other than the file, so it is never turned into a 304.
  http reply * /health** 200 "X-Health: ok"
 .br
  http reply * /down** 503 "Retry-After: 30"
+
+.BR http_cache_size
+\fIBYTES\fR
+.br
+ Maximum total size of files the \fBhttp cache\fR operations keep in memory.
+A suffix \fBk\fR, \fBm\fR or \fBg\fR may be used. The default is 16 megabytes;
+\fB0\fR disables caching and serves cached rules as \fBfile\fR would. Files
+larger than this limit are served as \fBfile\fR would, and the oldest entries
+are evicted when the cache is full. A successful configuration reload clears
+the cache.
+.br
+ http_cache_size 16M
 
 .BR http_content_type
 \fIEXTENSION TYPE\fR

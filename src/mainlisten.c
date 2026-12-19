@@ -48,29 +48,64 @@ struct listener {
 	   which may take long: the others then use what it opened */
 	_3proxy_mutex_t open_mutex;
 	/* its clients, whichever of its services, old or new, they came to:
-	   those connected now, and those done with */
-	uint64_t clients, processed;
+	   those connected now, those accepted and those done with */
+	_3proxy_atomic_u64 clients, accepted, processed;
 	/* the traffic of its clients as logged: from the server (%I) and
 	   from the client (%O) */
-	uint64_t trafin, trafout;
-	_3proxy_mutex_t count_mutex;
+	_3proxy_atomic_u64 trafin, trafout;
+	/* requests logged for its clients, by result class and duration */
+	_3proxy_atomic_u64 requests[SRVRESULTS];
+	_3proxy_atomic_u64 request_count, request_msecs;
 	/* a UDP service's sessions on a reload, for the newest service on the
 	   listener to adopt */
 	struct udpsession *udphand;
 };
+
+static struct listener *listeners = NULL;
+_3proxy_mutex_t listener_mutex;
+
+/* Initializes and destroys the listener's atomic counters. Native atomic
+   builds do nothing here; the mutex fallback used by Watcom and other
+   compilers without 64-bit atomics initializes its mutexes here. */
+static void listenerstats_init(struct listener *l){
+	int i;
+
+	_3PROXY_ATOMIC_INIT(&l->clients);
+	_3PROXY_ATOMIC_INIT(&l->accepted);
+	_3PROXY_ATOMIC_INIT(&l->processed);
+	_3PROXY_ATOMIC_INIT(&l->trafin);
+	_3PROXY_ATOMIC_INIT(&l->trafout);
+	for(i = 0; i < SRVRESULTS; i++) _3PROXY_ATOMIC_INIT(&l->requests[i]);
+	_3PROXY_ATOMIC_INIT(&l->request_count);
+	_3PROXY_ATOMIC_INIT(&l->request_msecs);
+}
+
+static void listenerstats_destroy(struct listener *l){
+	int i;
+
+	_3PROXY_ATOMIC_DESTROY(&l->clients);
+	_3PROXY_ATOMIC_DESTROY(&l->accepted);
+	_3PROXY_ATOMIC_DESTROY(&l->processed);
+	_3PROXY_ATOMIC_DESTROY(&l->trafin);
+	_3PROXY_ATOMIC_DESTROY(&l->trafout);
+	for(i = 0; i < SRVRESULTS; i++) _3PROXY_ATOMIC_DESTROY(&l->requests[i]);
+	_3PROXY_ATOMIC_DESTROY(&l->request_count);
+	_3PROXY_ATOMIC_DESTROY(&l->request_msecs);
+}
 
 /* A client of srv comes (1) or goes (-1). */
 static void listenercount(struct srvparam *srv, int delta){
  struct listener *l = srv->listener;
 
  if(!l) return;
- _3proxy_mutex_lock(&l->count_mutex);
- if(delta > 0) l->clients++;
- else {
-	l->clients--;
-	l->processed++;
+ if(delta > 0) {
+	_3PROXY_ATOMIC_ADD(&l->clients, 1);
+	_3PROXY_ATOMIC_ADD(&l->accepted, 1);
  }
- _3proxy_mutex_unlock(&l->count_mutex);
+ else {
+	_3PROXY_ATOMIC_SUB(&l->clients, 1);
+	_3PROXY_ATOMIC_ADD(&l->processed, 1);
+ }
 }
 
 /* The traffic of a client, about to be cleared once logged, counted for
@@ -79,33 +114,129 @@ void listenertraffic(struct clientparam *param){
  struct listener *l = param->srv->listener;
 
  if(!l) return;
- _3proxy_mutex_lock(&l->count_mutex);
- l->trafin += param->statssrv64;
- l->trafout += param->statscli64;
- _3proxy_mutex_unlock(&l->count_mutex);
+ _3PROXY_ATOMIC_ADD(&l->trafin, param->statssrv64);
+ _3PROXY_ATOMIC_ADD(&l->trafout, param->statscli64);
 }
 
-static uint64_t nocount = 0;
+static int requestresult(int res){
+ if(!res) return SRVRES_OK;
+ if(res >= 1 && res <= 10) return SRVRES_DENIED;
+ if(res >= 11 && res <= 19) return SRVRES_CONNECT;
+ if(res >= 30 && res <= 79) return SRVRES_PARENT;
+ if(res >= 90 && res <= 99) return SRVRES_ABORTED;
+ if(res == 100) return SRVRES_RESOLVE;
+ return SRVRES_FAILED;
+}
+
+static uint64_t requestmsecs(struct clientparam *param){
+ int64_t m = 0;
+
+ if(!param->time_start) return 0;
+#ifdef _WIN32
+ {
+	struct timeb tb;
+
+	ftime(&tb);
+	m = ((int64_t)tb.time - param->time_start) * 1000 + tb.millitm - param->msec_start;
+ }
+#else
+ {
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	m = ((int64_t)tv.tv_sec - param->time_start) * 1000 + tv.tv_usec / 1000 - param->msec_start;
+ }
+#endif
+ return m > 0? (uint64_t)m : 0;
+}
+
+/* A request of a client has ended: count it on the listener before the
+   log function's clearstat() resets the connection's statistics. */
+void listenerrequest(struct clientparam *param, int res){
+ struct listener *l;
+
+ if(!param || !param->srv || !(l = param->srv->listener)) return;
+ res = requestresult(res);
+ _3PROXY_ATOMIC_ADD(&l->requests[res], 1);
+ _3PROXY_ATOMIC_ADD(&l->request_count, 1);
+ _3PROXY_ATOMIC_ADD(&l->request_msecs, requestmsecs(param));
+}
+
+/* Snapshot of every listener which has a service, for the metrics page:
+   taken under listener_mutex so the listener and service cannot go away
+   while copied, then formatted without holding any lock. */
+struct listenerstat *listenerstat_snapshot(size_t *count){
+ struct listener *l;
+ struct srvparam *o;
+ struct listenerstat *out;
+ size_t n = 0, i = 0;
+
+ _3proxy_mutex_lock(&listener_mutex);
+ for(l = listeners; l; l = l->next) if(l->owners) n++;
+ if(!(out = n? malloc(n * sizeof(*out)) : NULL)){
+	_3proxy_mutex_unlock(&listener_mutex);
+	if(count) *count = 0;
+	return NULL;
+ }
+ for(l = listeners; l && i < n; l = l->next){
+	const unsigned char *name;
+
+	o = l->owners;
+	if(!o) continue;
+	memset(&out[i], 0, sizeof(out[i]));
+	out[i].sa = l->sa;
+	out[i].isudp = l->isudp;
+	out[i].service = o->service;
+	out[i].maxchild = o->maxchild;
+	out[i].start_time = o->time_start;
+	name = (o->config && o->config->stringtable && o->service >= 0 &&
+		o->service < MAX_SERVICE)? o->config->stringtable[SERVICES + o->service] : NULL;
+	if(name && *name){
+		strncpy(out[i].service_name, (char *)name, sizeof(out[i].service_name) - 1);
+		out[i].service_name[sizeof(out[i].service_name) - 1] = 0;
+	}
+	else strcpy(out[i].service_name, "unknown");
+	out[i].clients = _3PROXY_ATOMIC_LOAD(&l->clients);
+	out[i].accepted = _3PROXY_ATOMIC_LOAD(&l->accepted);
+	out[i].processed = _3PROXY_ATOMIC_LOAD(&l->processed);
+	out[i].trafin = _3PROXY_ATOMIC_LOAD(&l->trafin);
+	out[i].trafout = _3PROXY_ATOMIC_LOAD(&l->trafout);
+	{
+		size_t k;
+		struct listenerstat *st = &out[i];
+
+		for(k = 0; k < SRVRESULTS; k++) st->requests[k] = _3PROXY_ATOMIC_LOAD(&l->requests[k]);
+		st->request_count = _3PROXY_ATOMIC_LOAD(&l->request_count);
+		st->request_msecs = _3PROXY_ATOMIC_LOAD(&l->request_msecs);
+	}
+	i++;
+ }
+ _3proxy_mutex_unlock(&listener_mutex);
+ if(count) *count = i;
+ return out;
+}
+
+void listenerstat_free(struct listenerstat *stats){
+ free(stats);
+}
 
 /* The counters of a running service's listener, for the admin pages; the
-   listener lasts as long as the service. */
-uint64_t *listenerclients(struct srvparam *srv){
- return srv->listener? &srv->listener->clients : &nocount;
+   listener lasts as long as the service. NULL if it has none. */
+_3proxy_atomic_u64 *listenerclients(struct srvparam *srv){
+ return srv->listener? &srv->listener->clients : NULL;
 }
 
-uint64_t *listenerprocessed(struct srvparam *srv){
- return srv->listener? &srv->listener->processed : &nocount;
+_3proxy_atomic_u64 *listenerprocessed(struct srvparam *srv){
+ return srv->listener? &srv->listener->processed : NULL;
 }
 
-uint64_t *listenertrafin(struct srvparam *srv){
- return srv->listener? &srv->listener->trafin : &nocount;
+_3proxy_atomic_u64 *listenertrafin(struct srvparam *srv){
+ return srv->listener? &srv->listener->trafin : NULL;
 }
 
-uint64_t *listenertrafout(struct srvparam *srv){
- return srv->listener? &srv->listener->trafout : &nocount;
+_3proxy_atomic_u64 *listenertrafout(struct srvparam *srv){
+ return srv->listener? &srv->listener->trafout : NULL;
 }
-static struct listener *listeners = NULL;
-_3proxy_mutex_t listener_mutex;
 
 static void listenerstop(struct srvparam *srv);
 #ifndef NOUDPMAIN
@@ -435,7 +566,7 @@ void mainclaim(void *service){
 	}
 	else {
 		_3proxy_mutex_init(&newl->open_mutex);
-		_3proxy_mutex_init(&newl->count_mutex);
+		listenerstats_init(newl);
 	}
  }
  _3proxy_mutex_lock(&listener_mutex);
@@ -472,7 +603,7 @@ void mainclaim(void *service){
  _3proxy_mutex_unlock(&listener_mutex);
  if(newl){
 	_3proxy_mutex_destroy(&newl->open_mutex);
-	_3proxy_mutex_destroy(&newl->count_mutex);
+	listenerstats_destroy(newl);
 	free(newl->cbdest);
 	free(newl->netns);
 	free(newl->device);
@@ -528,7 +659,7 @@ static void listenerrelease(struct srvparam *srv){
  _3proxy_mutex_unlock(&listener_mutex);
  if(!last) return;
  _3proxy_mutex_destroy(&l->open_mutex);
- _3proxy_mutex_destroy(&l->count_mutex);
+ listenerstats_destroy(l);
  if(l->netns) free(l->netns);
  if(l->device) free(l->device);
  if(l->cbdest) free(l->cbdest);
@@ -604,7 +735,7 @@ void * mainreserve(int isudp, PROXYSOCKADDRTYPE *sa, const struct sockoptset *op
 	nl->sock = sock;
 	nl->users = 1;			/* the reservation's hold */
 	_3proxy_mutex_init(&nl->open_mutex);
-	_3proxy_mutex_init(&nl->count_mutex);
+	listenerstats_init(nl);
 	nl->next = listeners;
 	listeners = nl;
 	_3proxy_mutex_unlock(&listener_mutex);
@@ -640,7 +771,7 @@ void maindropreserved(void *v){
 	ununlink(&l->sa, l->undev, l->unino);
 #endif
 	_3proxy_mutex_destroy(&l->open_mutex);
-	_3proxy_mutex_destroy(&l->count_mutex);
+	listenerstats_destroy(l);
 	if(l->netns) free(l->netns);
 	if(l->device) free(l->device);
 	if(l->cbdest) free(l->cbdest);

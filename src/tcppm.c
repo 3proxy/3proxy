@@ -46,7 +46,7 @@ void * tcppmchild(struct clientparam* param) {
  RETURN (mapsocket(param, param->srv->timeouts[CONNECTION_L]));
 CLEANRET:
  
- dolog(param, *param->hostname? param->hostname : NULL);
+ dologrequest(param, *param->hostname? param->hostname : NULL);
  return (NULL);
 }
 

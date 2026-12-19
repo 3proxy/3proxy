@@ -9,6 +9,45 @@
 
 
 #include "proxy.h"
+#ifdef _3PROXY_ATOMIC_FALLBACK
+uint64_t _3proxy_atomic_load(_3proxy_atomic_u64 *p){
+	uint64_t v;
+
+	_3proxy_mutex_lock(&p->mutex);
+	v = p->value;
+	_3proxy_mutex_unlock(&p->mutex);
+	return v;
+}
+
+uint64_t _3proxy_atomic_add(_3proxy_atomic_u64 *p, uint64_t v){
+	uint64_t old;
+
+	_3proxy_mutex_lock(&p->mutex);
+	old = p->value;
+	p->value += v;
+	_3proxy_mutex_unlock(&p->mutex);
+	return old;
+}
+
+uint64_t _3proxy_atomic_sub(_3proxy_atomic_u64 *p, uint64_t v){
+	uint64_t old;
+
+	_3proxy_mutex_lock(&p->mutex);
+	old = p->value;
+	p->value -= v;
+	_3proxy_mutex_unlock(&p->mutex);
+	return old;
+}
+
+void _3proxy_atomic_init(_3proxy_atomic_u64 *p){
+	p->value = 0;
+	_3proxy_mutex_init(&p->mutex);
+}
+
+void _3proxy_atomic_destroy(_3proxy_atomic_u64 *p){
+	_3proxy_mutex_destroy(&p->mutex);
+}
+#endif
 /* returns 0 on success, 1 if atyp is not supported for family, 2 if the
    address is null. The address is set in both the 0 and the 2 case. */
 int socks5_setaddr(int family, int atyp, const unsigned char *addr, PROXYSOCKADDRTYPE *sa){
@@ -235,6 +274,7 @@ struct extparam *conf = &confboot;
 struct extparam *runconf = &confboot;
 int (*reattachfunc)(struct clientparam *param, int auth) = NULL;
 void (*listenertrafficfunc)(struct clientparam *param) = NULL;
+void (*listenerrequestfunc)(struct clientparam *param, int res) = NULL;
 
 /* Authorizes a request on a connection which may outlive a reload, an HTTP
    one kept alive: as a client of the service whose rules apply now, the

@@ -229,9 +229,9 @@ CLEANRET:
 
  if(*param->hostname&&*param->extusername) {
 	sprintf((char *)buf, "%.128s@%.128s%c%hu", param->extusername, param->hostname, (*SAPORT(&param->sinsr)==143)?0:':', ntohs(*SAPORT(&param->sinsr)));
-	dolog(param, buf);
+	dologrequest(param, buf);
  }
- else dolog(param, NULL);
+ else dologrequest(param, NULL);
  if(param->clisock != INVALID_SOCKET) {
 	if ((param->res > 0 && param->res < 100) || (param->res > 691 && param->res <700)) {
 		sprintf((char *)buf, "%.60s NO proxy error\r\n", *tag? (char *)tag : "*");

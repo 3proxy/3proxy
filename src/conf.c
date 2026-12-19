@@ -332,6 +332,8 @@ static int h_proxy(int argc, unsigned char ** argv){
 		if(addhttprule("admin_counters", "*", "/C*", NULL) ||
 		   addhttprule("admin_reload", "*", "/R", NULL) ||
 		   addhttprule("admin_services", "*", "/S*", NULL) ||
+		   addhttprule("admin_metrics", "*", "/M", NULL) ||
+		   addhttprule("admin_metrics", "*", "/metrics", NULL) ||
 		   addhttprule("admin", "*", "**", NULL)){
 			fprintf(stderr, "Failed to declare the admin pages, line %d\n", linenum);
 			return 1;
@@ -1895,6 +1897,37 @@ static int h_filtermaxsize(int argc, unsigned char **argv){
 	return 0;
 }
 
+#ifdef WITH_HTTPSRV
+static int h_http_cache_size(int argc, unsigned char **argv){
+	uint64_t size = 0;
+	unsigned char *s = argv[1];
+	int used = 0;
+	char suffix = 0;
+
+	if(s[0] == '-' || sscanf((char *)s, "%"SCNu64"%n", &size, &used) != 1 || used <= 0)
+		return 4;
+	if(s[used]){
+		if(s[used + 1]) return 4;
+		suffix = (char)tolower(s[used]);
+	}
+	if(suffix == 'k'){
+		if(size > ((uint64_t)-1) / 1024) return 4;
+		size *= 1024;
+	}
+	else if(suffix == 'm'){
+		if(size > ((uint64_t)-1) / (1024 * 1024)) return 4;
+		size *= 1024 * 1024;
+	}
+	else if(suffix == 'g'){
+		if(size > ((uint64_t)-1) / (1024 * 1024 * 1024)) return 4;
+		size *= 1024 * 1024 * 1024;
+	}
+	else if(suffix) return 4;
+	conf->http_cache_size = size;
+	return 0;
+}
+#endif
+
 static int h_delimchar(int argc, unsigned char **argv){
 	conf->delimchar = *argv[1];
 	return 0;
@@ -2154,6 +2187,7 @@ int h_noktls(int argc, unsigned char **argv);
 #endif
 #ifdef WITH_HTTPSRV
 int h_http_content_type(int argc, unsigned char **argv);
+static int h_http_cache_size(int argc, unsigned char **argv);
 #endif
 #ifdef WITH_TRANSPARENT
 int h_transparent(int argc, unsigned char **argv);
@@ -2184,6 +2218,7 @@ struct commands commandhandlers[]={
 	{NULL,  "httpsrv", h_proxy, 1, 0},
 	{NULL,  "http", h_http, 4, 0},
 	{NULL,  "http_content_type", h_http_content_type, 3, 3},
+	{NULL, "http_cache_size", h_http_cache_size, 2, 2},
 #endif
 	{NULL,  "dnspr", h_proxy, 1, 0},
 	{NULL,  "internal", h_internal, 2, 2},
@@ -2737,6 +2772,9 @@ int reload (void){
 	confdnscommit();
 	logcommit(new);
 	resolvmode = new->resolvmode;
+#ifdef WITH_HTTPSRV
+	httpsrv_cacheclear();
+#endif
 	/* the new services take over the listening sockets of the old ones on
 	   the same addresses, which then stop accepting, and start */
 	for(d = deferred; d; d = d->next) mainclaim(d->service);

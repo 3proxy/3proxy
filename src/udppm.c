@@ -100,7 +100,7 @@ static int udppmserver(struct udploop *u, struct udpsession *ss){
 }
 
 static void udppmend(struct udploop *u, struct udpsession *ss){
-	dolog(ss->param, NULL);
+	dologrequest(ss->param, NULL);
 }
 
 const struct udpservice udppmservice = {

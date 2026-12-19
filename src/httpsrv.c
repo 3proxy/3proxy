@@ -436,6 +436,40 @@ static int targetunsafe(const char *path)
 	return 0;
 }
 
+/* Repeated separators name the same file on every supported system. Fold
+   them before a target is opened or used as a cache key, while keeping the
+   two leading backslashes of a UNC path on Windows. */
+static void canonicalpath(char *path)
+{
+	char *s = path, *d = path;
+
+#ifdef _WIN32
+	if(path[0] == '\\' && path[1] == '\\'){
+		*d++ = *s++;
+		*d++ = *s++;
+	}
+#endif
+	while(*s){
+		int sep = (*s == '/'
+#ifdef _WIN32
+			|| *s == '\\'
+#endif
+		);
+		if(sep && d > path &&
+#ifdef _WIN32
+		   (d[-1] == '/' || d[-1] == '\\')
+#else
+		   d[-1] == '/'
+#endif
+		){
+			s++;
+			continue;
+		}
+		*d++ = *s++;
+	}
+	*d = 0;
+}
+
 /* Work out the file a rule points at: expand the template, then refuse
    anything that does not look like a plain path below a root. */
 static int targetpath(struct httpreq *r, const unsigned char *params, char *out, int outsize)
@@ -443,6 +477,7 @@ static int targetpath(struct httpreq *r, const unsigned char *params, char *out,
 	if(!params || !*params) return 1;
 	if(expand(out, outsize, params, r->path, r->caps, r->ncaps)) return 1;
 	if(targetunsafe(out)) return 1;
+	canonicalpath(out);
 	return 0;
 }
 
@@ -723,7 +758,11 @@ struct cachedfile {
 	time_t checked;
 };
 
+#define HTTPSRV_CACHE_ENTRIES 4096
+
 static struct cachedfile *cachedfiles = NULL;
+static uint64_t cachebytes = 0;
+static size_t cacheentries = 0;
 static _3proxy_mutex_t cache_mutex;
 static int cache_ready = 0;
 
@@ -785,17 +824,67 @@ static void cache_release(struct cachedata *cd)
 	_3proxy_mutex_unlock(&cache_mutex);
 }
 
+/* Evict entries until adding extra bytes or one entry fits within limit.
+   keep, if set, is the entry being replaced and is not evicted. */
+static void cachetrim_locked(struct cachedfile *keep, uint64_t extra, uint64_t limit){
+	while((cachebytes + extra > limit ||
+	       cacheentries + (keep? 0 : 1) > HTTPSRV_CACHE_ENTRIES) && cachedfiles){
+		struct cachedfile *cf = cachedfiles, *prev = NULL;
+		struct cachedfile *victim = NULL, *vprev = NULL;
+
+		while(cf){
+			if(cf != keep){
+				victim = cf;
+				vprev = prev;
+			}
+			prev = cf;
+			cf = cf->next;
+		}
+		if(!victim) break;
+		if(vprev) vprev->next = victim->next;
+		else cachedfiles = victim->next;
+		cachebytes -= victim->content->size;
+		cacheentries--;
+		cache_drop(victim->content);
+		free(victim->path);
+		free(victim);
+	}
+}
+
+/* Drop all cached files, as a successful reload does. Requests already
+   holding content keep their reference until they finish sending it. */
+void httpsrv_cacheclear(void){
+	struct cachedfile *cf, *next;
+
+	if(!cache_ready) return;
+	_3proxy_mutex_lock(&cache_mutex);
+	for(cf = cachedfiles; cf; cf = next){
+		next = cf->next;
+		cache_drop(cf->content);
+		free(cf->path);
+		free(cf);
+	}
+	cachedfiles = NULL;
+	cachebytes = 0;
+	cacheentries = 0;
+	_3proxy_mutex_unlock(&cache_mutex);
+}
+
 static int op_cache(struct httpreq *r, const unsigned char *params)
 {
 	char path[HTTPSRV_LINE];
 	char lastmod[64];
-	struct cachedfile *cf;
+	struct cachedfile *cf, *newcf;
 	struct cachedata *content = NULL, *fresh;
 	struct filemeta meta;
 	time_t now = time(NULL);
+	uint64_t cache_limit;
 	int res;
 
 	if(targetpath(r, params, path, sizeof(path))) return op_forbidden(r);
+	cache_limit = (r->param->srv->config? r->param->srv->config->http_cache_size :
+		DEFAULT_HTTP_CACHE_SIZE);
+	if(!cache_limit) return op_file(r, params);
 
 	/* Within the time the rule promised, what is held is answered with as it
 	   is: the file system is not asked again. */
@@ -812,7 +901,8 @@ static int op_cache(struct httpreq *r, const unsigned char *params)
 
 	if(!content){
 		if(filemeta(path, &meta) || !meta.isreg) return op_notfound(r);
-		if(meta.size > HTTPSRV_MAXCACHED) return op_file(r, params);
+		if(meta.size > HTTPSRV_MAXCACHED || meta.size > cache_limit)
+			return op_file(r, params);
 
 		_3proxy_mutex_lock(&cache_mutex);
 		for(cf = cachedfiles; cf; cf = cf->next){
@@ -833,19 +923,34 @@ static int op_cache(struct httpreq *r, const unsigned char *params)
 		_3proxy_mutex_lock(&cache_mutex);
 		for(cf = cachedfiles; cf; cf = cf->next) if(!strcmp(cf->path, path)) break;
 		if(cf){
+			cachebytes -= cf->content->size;
 			cache_drop(cf->content);	/* it was replaced on disk */
 			cf->content = cache_hold(fresh);
 			cf->checked = now;
+			cachebytes += fresh->size;
+			cachetrim_locked(cf, 0, cache_limit);
 		}
-		else if((cf = malloc(sizeof(struct cachedfile)))){
-			cf->path = strdup(path);
-			cf->content = cache_hold(fresh);
-			cf->checked = now;
-			cf->next = cachedfiles;
-			if(cf->path) cachedfiles = cf;
-			else {
-				cache_drop(fresh);	/* the entry never went in */
-				free(cf);
+		else {
+			newcf = malloc(sizeof(*newcf));
+			if(newcf && !(newcf->path = strdup(path))){
+				free(newcf);
+				newcf = NULL;
+			}
+			if(newcf){
+				cachetrim_locked(NULL, fresh->size, cache_limit);
+				if(cachebytes + fresh->size <= cache_limit &&
+				   cacheentries < HTTPSRV_CACHE_ENTRIES){
+					newcf->content = cache_hold(fresh);
+					newcf->checked = now;
+					newcf->next = cachedfiles;
+					cachedfiles = newcf;
+					cachebytes += fresh->size;
+					cacheentries++;
+				}
+				else {
+					free(newcf->path);
+					free(newcf);
+				}
 			}
 		}
 		_3proxy_mutex_unlock(&cache_mutex);
@@ -1110,6 +1215,7 @@ static struct httpop {
 	{"admin_counters", op_admin_counters, 0, 0},
 	{"admin_reload", op_admin_reload, 0, 0},
 	{"admin_services", op_admin_services, 0, 0},
+	{"admin_metrics", op_admin_metrics, 0, 0},
 	{"proxypass", NULL, 0, 1},
 	{NULL, NULL, 0, 0}
 };
@@ -1620,7 +1726,7 @@ void * httpsrvchild(struct clientparam *param)
 			sprintf(logbuf, "%s %s %s%s%s", r.method[0]? r.method : "-",
 				r.host[0]? r.host : "-", r.path,
 				r.query[0]? "?" : "", r.query);
-			dolog(param, (unsigned char *)logbuf);
+			dologrequest(param, (unsigned char *)logbuf);
 		}
 
 		if(handoff) break;

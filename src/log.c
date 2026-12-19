@@ -28,6 +28,15 @@ void dolog(struct clientparam * param, const unsigned char *s){
 	else logerror(s);
 }
 
+/* A logged request, after it ended but before its log function clears the
+   connection's start time and traffic: the listener counters are updated
+   here, not for every internal message which uses dolog(). */
+void dologrequest(struct clientparam * param, const unsigned char *s){
+	if(param && param->srv && listenerrequestfunc)
+		(*listenerrequestfunc)(param, param->res);
+	dolog(param, s);
+}
+
 
 void clearstat(struct clientparam * param) {
 	/* the traffic logged, or dropped, counted for the listener first */

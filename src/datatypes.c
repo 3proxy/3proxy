@@ -12,6 +12,20 @@ static void pr_unsigned64(struct node *node, CBFUNC cbf, void*cb){
 	if(node->value)(*cbf)(cb, buf, sprintf(buf, "%"PRIu64"", *(uint64_t *)node->value));
 }
 
+static void pr_unsigned64_atomic(struct node *node, CBFUNC cbf, void*cb){
+	char buf[32];
+	uint64_t v = node->value? _3PROXY_ATOMIC_LOAD((_3proxy_atomic_u64 *)node->value) : 0;
+
+	(*cbf)(cb, buf, sprintf(buf, "%"PRIu64"", v));
+}
+
+static void pr_integer_atomic(struct node *node, CBFUNC cbf, void*cb){
+	char buf[16];
+	uint64_t v = node->value? _3PROXY_ATOMIC_LOAD((_3proxy_atomic_u64 *)node->value) : 0;
+
+	(*cbf)(cb, buf, sprintf(buf, "%d", (int)v));
+}
+
 static void pr_integer(struct node *node, CBFUNC cbf, void*cb){
 	char buf[16];
 	if(node->value)(*cbf)(cb, buf, sprintf(buf, "%d", *(int *)node->value));
@@ -908,11 +922,11 @@ static struct property prop_server[] = {
 	{"logformat", ef_server_logformat, TYPE_STRING, "logging format string"},
 	{"nonprintable", ef_server_nonprintable, TYPE_STRING, "non printable characters"},
 	{"replacement", ef_server_replacement, TYPE_CHAR, "replacement character"},
-	{"childcount", ef_server_childcount, TYPE_INTEGER, "number of servers connected"},
-	{"listenerclients", ef_server_listenerclients, TYPE_UNSIGNED64, "clients connected to the listening socket, of its services old and new"},
-	{"listenerprocessed", ef_server_listenerprocessed, TYPE_UNSIGNED64, "clients of the listening socket done with"},
-	{"listenertrafin", ef_server_listenertrafin, TYPE_UNSIGNED64, "bytes from servers to the clients of the listening socket, as logged"},
-	{"listenertrafout", ef_server_listenertrafout, TYPE_UNSIGNED64, "bytes from the clients of the listening socket, as logged"},
+	{"childcount", ef_server_childcount, TYPE_INTEGER_ATOMIC, "number of servers connected"},
+	{"listenerclients", ef_server_listenerclients, TYPE_UNSIGNED64_ATOMIC, "clients connected to the listening socket, of its services old and new"},
+	{"listenerprocessed", ef_server_listenerprocessed, TYPE_UNSIGNED64_ATOMIC, "clients of the listening socket done with"},
+	{"listenertrafin", ef_server_listenertrafin, TYPE_UNSIGNED64_ATOMIC, "bytes from servers to the clients of the listening socket, as logged"},
+	{"listenertrafout", ef_server_listenertrafout, TYPE_UNSIGNED64_ATOMIC, "bytes from the clients of the listening socket, as logged"},
 	{"maxchild", ef_server_maxchild, TYPE_INTEGER, "max concurrent connections"},
 	{"backlog", ef_server_backlog, TYPE_INTEGER, "listen backlog"},
 	{"needuser", ef_server_needuser, TYPE_INTEGER, "require user authentication"},
@@ -1006,5 +1020,7 @@ struct datatype datatypes[64] = {
 	{"server", ef_server_next, NULL, prop_server, sizeof(prop_server)/sizeof(struct property)},
 	{"password", NULL, pr_password, NULL, 0},
 	{"hostname", ef_hostname_next, pr_hostname, prop_hostname, sizeof(prop_hostname)/sizeof(struct property)},
-	{"threadpool", NULL, NULL, prop_threadpool, sizeof(prop_threadpool)/sizeof(struct property)}
+	{"threadpool", NULL, NULL, prop_threadpool, sizeof(prop_threadpool)/sizeof(struct property)},
+	{"unsigned64", NULL, pr_unsigned64_atomic, NULL, 0},
+	{"integer", NULL, pr_integer_atomic, NULL, 0}
 };

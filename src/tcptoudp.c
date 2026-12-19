@@ -221,7 +221,7 @@ void *tcptoudpchild(struct clientparam* param) {
 	if((res = udpbind(param))) RETURN(res);
 	RETURN(tcptoudpmap(param, param->srv->timeouts[CONNECTION_L]));
 CLEANRET:
-	dolog(param, *param->hostname? param->hostname : NULL);
+	dologrequest(param, *param->hostname? param->hostname : NULL);
 	return (NULL);
 }
 

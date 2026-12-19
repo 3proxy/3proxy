@@ -206,7 +206,7 @@ static int tcploop(struct srvstart *s, int *haveslot){
 				break;
 			}
 			if(!srv->silent && !(nfull++ % 5)) {
-				sprintf((char *)buf, "Warning: too many connected clients (%d/%d)", srv->childcount, srv->maxchild);
+				sprintf((char *)buf, "Warning: too many connected clients (%d/%d)", (int)_3PROXY_ATOMIC_LOAD(&srv->childcount), srv->maxchild);
 				dolog(defparam, buf);
 			}
 		}

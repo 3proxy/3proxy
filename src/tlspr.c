@@ -425,7 +425,7 @@ void * tlsprchild(struct clientparam* param) {
 CLEANRET:
  
  sprintf(req, "%sv%d.%d %s %s", lv<0?"NONE":lv?"TLS":"SSL", lv<0?0:lv?1:3, lv<0?0:lv?lv-1:0, *param->hostname?(char *)param->hostname:"-", proto);
- dolog(param, (unsigned char *)req);
+ dologrequest(param, (unsigned char *)req);
  return (NULL);
 }
 

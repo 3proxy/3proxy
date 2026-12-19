@@ -431,7 +431,7 @@ fflush(stderr);
  
  if(command > 3) command = 0;
  printcommand(logline, command, param);
- dolog(param, logline);
+ dologrequest(param, logline);
  if(buf != param->tmpbuf) free(buf);
  return (NULL);
 }

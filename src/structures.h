@@ -62,6 +62,39 @@ typedef struct _3proxy_sem_s {
 #pragma warning (disable : 4996)
 #endif
 #endif
+
+/* Statistics counters readable from an admin thread while connection
+   threads update them. A 64-bit atomic primitive is used where the compiler
+   can do it without a helper library; elsewhere the same API is built on
+   the project's existing mutex, so no counter is read or written unlocked. */
+#if !defined(_3PROXY_FORCE_ATOMIC_FALLBACK) && \
+    (defined(__GNUC__) || defined(__clang__)) && \
+    !defined(__WATCOMC__) && !defined(_MSC_VER) && !defined(_WIN32) && \
+    (!defined(__SIZEOF_POINTER__) || __SIZEOF_POINTER__ >= 8)
+#define _3PROXY_ATOMIC_NATIVE 1
+typedef uint64_t _3proxy_atomic_u64;
+#define _3PROXY_ATOMIC_LOAD(p) __atomic_load_n((p), __ATOMIC_RELAXED)
+#define _3PROXY_ATOMIC_ADD(p,v) __atomic_fetch_add((p), (uint64_t)(v), __ATOMIC_RELAXED)
+#define _3PROXY_ATOMIC_SUB(p,v) __atomic_fetch_sub((p), (uint64_t)(v), __ATOMIC_RELAXED)
+#define _3PROXY_ATOMIC_INIT(p) ((void)0)
+#define _3PROXY_ATOMIC_DESTROY(p) ((void)0)
+#else
+#define _3PROXY_ATOMIC_FALLBACK 1
+typedef struct _3proxy_atomic_u64_s {
+	uint64_t value;
+	_3proxy_mutex_t mutex;
+} _3proxy_atomic_u64;
+uint64_t _3proxy_atomic_load(_3proxy_atomic_u64 *p);
+uint64_t _3proxy_atomic_add(_3proxy_atomic_u64 *p, uint64_t v);
+uint64_t _3proxy_atomic_sub(_3proxy_atomic_u64 *p, uint64_t v);
+void _3proxy_atomic_init(_3proxy_atomic_u64 *p);
+void _3proxy_atomic_destroy(_3proxy_atomic_u64 *p);
+#define _3PROXY_ATOMIC_LOAD(p) _3proxy_atomic_load((p))
+#define _3PROXY_ATOMIC_ADD(p,v) _3proxy_atomic_add((p), (uint64_t)(v))
+#define _3PROXY_ATOMIC_SUB(p,v) _3proxy_atomic_sub((p), (uint64_t)(v))
+#define _3PROXY_ATOMIC_INIT(p) _3proxy_atomic_init((p))
+#define _3PROXY_ATOMIC_DESTROY(p) _3proxy_atomic_destroy((p))
+#endif
 #define MAXBANDLIMS 10
 #define MAXFAILEDPARENTS 16
 /* Parent weights are kept as a share of WEIGHTSCALE, which is what the
@@ -204,6 +237,10 @@ int
 #define UDPBUFSIZE 16384
 #define CLIENTBUFSIZE (16384 + 64)
 #define CLIENTTMPBUFSIZE 8192
+/* Total file bytes the httpsrv cache may hold; http_cache_size overrides it. */
+#ifndef DEFAULT_HTTP_CACHE_SIZE
+#define DEFAULT_HTTP_CACHE_SIZE (16 * 1024 * 1024)
+#endif
 /* The defaults of minlogqueue and maxlogqueue: the lines a log's queue
    keeps slots for, and holds at most; -D at build time sets others. */
 #ifndef LOGQUEUEMIN
@@ -731,7 +768,7 @@ struct srvparam {
 	SOCKET srvsock, cbsock;
 	/* the file of a Unix socket bound to a path, to remove only it */
 	uint64_t undev, unino;
-	int childcount;
+	_3proxy_atomic_u64 childcount;
 	int maxchild;
 	int backlog;
 	int paused, version;
@@ -968,6 +1005,36 @@ struct clientparam {
 			srvbufdata[CLIENTBUFSIZE];
 };
 
+/* How a logged request ended, for the Prometheus metrics: the classes are
+   those of the error code the log line carries. */
+#define SRVRES_OK 0
+#define SRVRES_DENIED 1		/* 1-10: access rules, authentication, traffic limit */
+#define SRVRES_CONNECT 2	/* 11-19: no connection to the destination */
+#define SRVRES_PARENT 3		/* 30-79: parent proxy */
+#define SRVRES_ABORTED 4	/* 90-99: timeout or error on a connection made */
+#define SRVRES_RESOLVE 5	/* 100: host not found */
+#define SRVRES_FAILED 6		/* anything else */
+#define SRVRESULTS 7
+
+/* A copy of a listener and its newest service, taken for the metrics page
+   while listener_mutex is held; the page formats it after unlocking. */
+struct listenerstat {
+	PROXYSOCKADDRTYPE sa;
+	int isudp;
+	int service;
+	int maxchild;
+	time_t start_time;
+	char service_name[32];
+	uint64_t clients;
+	uint64_t accepted;
+	uint64_t processed;
+	uint64_t trafin;
+	uint64_t trafout;
+	uint64_t requests[SRVRESULTS];
+	uint64_t request_count;
+	uint64_t request_msecs;
+};
+
 /* Threads whose connections have ended wait here for the next one, with
    the clientparam they keep, for any service whose stack fits theirs. */
 struct threadpool {
@@ -1012,6 +1079,7 @@ struct extparam {
 		demon, maxchild, backlog, version, noforce, bandlimver, parentretries;
 	unsigned authcachetype, authcachetime;
 	int filtermaxsize;
+	uint64_t http_cache_size;	/* total bytes kept by the httpsrv cache */
 	int poolmax, pooltimeout;	/* threadpool: idle workers kept, -1 automatic */
 	int gracetraf, gracenum, gracedelay;
 	int maxseg;
@@ -1242,7 +1310,9 @@ typedef enum {
 	TYPE_SERVER,
 	TYPE_PASSWORD,
 	TYPE_HOSTNAME,
-	TYPE_THREADPOOL
+	TYPE_THREADPOOL,
+	TYPE_UNSIGNED64_ATOMIC,
+	TYPE_INTEGER_ATOMIC
 }DATA_TYPE;
 
 #ifdef  __cplusplus

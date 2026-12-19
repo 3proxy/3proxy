@@ -392,7 +392,7 @@ static void dnsprend(struct udploop *u, struct udpsession *ss){
 		if(q && ((q->ip && q->type == 0x01) || q->type == 0x1c)){
 			myinet_ntop(q->type == 0x01? AF_INET:AF_INET6, q->addr, line+strlen(line), 64);
 		}
-		dolog(param, (unsigned char *)line);
+		dologrequest(param, (unsigned char *)line);
 	}
 	if(q){
 		free(q->host);

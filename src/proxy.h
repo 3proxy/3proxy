@@ -360,6 +360,8 @@ int hascap(const unsigned char *line, const char *cap);
 
 
 void dolog(struct clientparam * param, const unsigned char *s);
+/* A request which has ended: counts it for the metrics, then logs it. */
+void dologrequest(struct clientparam * param, const unsigned char *s);
 int dobuf(struct clientparam * param, unsigned char * buf, const unsigned char *s, const unsigned char * doublec);
 int dobuf2(struct clientparam * param, unsigned char * buf, const unsigned char *s, const unsigned char * doublec, struct tm* tm, char * format);
 int logbuf(struct clientparam * param, unsigned char * buf, const unsigned char *s, const unsigned char * doublec);
@@ -501,13 +503,18 @@ int reattach(struct clientparam *param, int auth);
 /* reattach() where configurations are reloaded, NULL elsewhere */
 extern int (*reattachfunc)(struct clientparam *param, int auth);
 int clientauth(struct clientparam *param);
-uint64_t *listenerclients(struct srvparam *srv);
-uint64_t *listenerprocessed(struct srvparam *srv);
-uint64_t *listenertrafin(struct srvparam *srv);
-uint64_t *listenertrafout(struct srvparam *srv);
+_3proxy_atomic_u64 *listenerclients(struct srvparam *srv);
+_3proxy_atomic_u64 *listenerprocessed(struct srvparam *srv);
+_3proxy_atomic_u64 *listenertrafin(struct srvparam *srv);
+_3proxy_atomic_u64 *listenertrafout(struct srvparam *srv);
 void listenertraffic(struct clientparam *param);
 /* listenertraffic() where services have listeners, NULL elsewhere */
 extern void (*listenertrafficfunc)(struct clientparam *param);
+void listenerrequest(struct clientparam *param, int res);
+/* listenerrequest() where services have listeners, NULL elsewhere */
+extern void (*listenerrequestfunc)(struct clientparam *param, int res);
+struct listenerstat *listenerstat_snapshot(size_t *count);
+void listenerstat_free(struct listenerstat *stats);
 struct passwords * copypwl (struct passwords *pwl);
 void freepwl(struct passwords *pw);
 int copyfilter(struct filter *, struct srvparam *srv);
@@ -572,9 +579,11 @@ int op_admin(struct httpreq *r, const unsigned char *params);
 int op_admin_counters(struct httpreq *r, const unsigned char *params);
 int op_admin_reload(struct httpreq *r, const unsigned char *params);
 int op_admin_services(struct httpreq *r, const unsigned char *params);
+int op_admin_metrics(struct httpreq *r, const unsigned char *params);
 #endif
 #ifdef WITH_HTTPSRV
 void * httpsrvchild(struct clientparam * param);
+void httpsrv_cacheclear(void);
 int httpopbyname(const unsigned char *name);
 int httpchunk(struct clientparam *param, const char *buf, int len);
 void freehttprules(struct httprule *rule);

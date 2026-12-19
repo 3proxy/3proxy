@@ -447,7 +447,7 @@ static void logurl(struct clientparam * param, char * req, int ftp){
 		memmove(se, sb, strlen(sb)+1);
 	}
  }
- dolog(param, (unsigned char *)buf);
+ dologrequest(param, (unsigned char *)buf);
  free(own);
 }
 

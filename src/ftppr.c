@@ -320,7 +320,7 @@ void * ftpprchild(struct clientparam* param) {
 	sasize = sizeof(param->sincr);
 	if(param->srv->so._getpeername(param->sostate, param->ctrlsock, (struct sockaddr *)&param->sincr, &sasize)){RETURN(819);}
 	if(req && (param->statscli64 || param->statssrv64)){
-		dolog(param, (unsigned char *)req);
+		dologrequest(param, (unsigned char *)req);
 	}
  }
 
@@ -341,7 +341,7 @@ CLEANRET:
  sasize = sizeof(param->sincr);
  param->srv->so._getpeername(param->sostate, param->ctrlsock, (struct sockaddr *)&param->sincr, &sasize);
  if(param->res != 0 || param->statscli64 || param->statssrv64 ){
-	dolog(param, (unsigned char *)((req && (param->res > 802))? req:NULL));
+	dologrequest(param, (unsigned char *)((req && (param->res > 802))? req:NULL));
  }
  if(req) free(req);
  if(buf != param->tmpbuf) free(buf);
@@ -366,7 +366,7 @@ struct proxydef childdef = {
    refused, and a client reaching one is turned away. */
 void * ftpprchild(struct clientparam * param){
 	param->res = 878;
-	dolog(param, (unsigned char *)"ftp support is not built in");
+	dologrequest(param, (unsigned char *)"ftp support is not built in");
 	return NULL;
 }
 

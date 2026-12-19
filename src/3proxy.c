@@ -166,6 +166,7 @@ void dumpcounters(struct trafcount *tlin, int counterd){
 
  unsigned char tmpbuf[8192];
  struct trafcount *tl;
+ _3proxy_mutex_lock(&tc_mutex);
  if(counterd >= 0 && tlin) {
 
 	curtime = time(0);
@@ -202,6 +203,7 @@ void dumpcounters(struct trafcount *tlin, int counterd){
 		}
 	}
  }
+ _3proxy_mutex_unlock(&tc_mutex);
 }
 
 /* Lets the services finish before the process exits, for EXITWAIT ms at
@@ -277,9 +279,11 @@ void cyclestep(void){
 	}
 	logtick(curtime);
 	if(conf->counterd >= 0 && conf->trafcounter) {
-		if(timechanged(cheader.updated, curtime, MINUTELY)){
-			dumpcounters(conf->trafcounter, conf->counterd);
-		}
+		int due;
+		_3proxy_mutex_lock(&tc_mutex);
+		due = timechanged(cheader.updated, curtime, MINUTELY);
+		_3proxy_mutex_unlock(&tc_mutex);
+		if(due) dumpcounters(conf->trafcounter, conf->counterd);
 	}
 	if(timetoexit){
 		conf->paused++;
@@ -497,6 +501,7 @@ int WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int 
   _3proxy_mutex_init(&listener_mutex);
   reattachfunc = reattach;
   listenertrafficfunc = listenertraffic;
+  listenerrequestfunc = listenerrequest;
   _3proxy_mutex_init(&runningservices_mutex);
   _3proxy_mutex_init(&bandlim_mutex);
   _3proxy_mutex_init(&connlim_mutex);

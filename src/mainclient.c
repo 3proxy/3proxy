@@ -22,7 +22,7 @@ void * childfunc(struct clientparam * param){
  for(i = 0; pf && i < MAXCHILDREDIRECTS; i++) pf = (PROXYFUNC)(*pf)(param);
  if(pf){
 	param->res = 101;
-	dolog(param, (unsigned char *)"Redirection loop");
+	dologrequest(param, (unsigned char *)"Redirection loop");
  }
  releaseparam(param);
  return NULL;
@@ -342,7 +342,7 @@ static int srvspawn(struct srvstart *s, SOCKET client_sock){
 	freeworker(newparam);
  }
  else {
-	srv->childcount++;
+	_3PROXY_ATOMIC_ADD(&srv->childcount, 1);
 #ifndef STDMAIN
 	listenercount(srv, 1);
 #endif
@@ -444,7 +444,7 @@ void releaseparam(struct clientparam * param) {
 			if(param->next){
 				param->next->prev = param->prev;
 			}
-			(param->srv->childcount)--;
+			_3PROXY_ATOMIC_SUB(&param->srv->childcount, 1);
 #ifndef STDMAIN
 			listenercount(param->srv, -1);
 #endif

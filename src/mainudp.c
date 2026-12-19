@@ -115,7 +115,7 @@ static void udpjoin(struct srvparam *srv, struct clientparam *param, int new){
 	srv->child->prev = param;
  }
  srv->child = param;
- srv->childcount++;
+ _3PROXY_ATOMIC_ADD(&srv->childcount, 1);
 #ifndef STDMAIN
  if(new) listenercount(srv, 1);
 #endif
@@ -133,7 +133,7 @@ static struct udpsession *udpnew(struct udpstate *st){
 	if(!srv->silent && !(st->nfull++ % 100)){
 		char buf[128];
 
-		sprintf(buf, "Warning: too many connected clients (%d/%d), datagram dropped", srv->childcount, srv->maxchild);
+		sprintf(buf, "Warning: too many connected clients (%d/%d), datagram dropped", (int)_3PROXY_ATOMIC_LOAD(&srv->childcount), srv->maxchild);
 		dolog(st->u.defparam, (unsigned char *)buf);
 	}
 	return NULL;
@@ -444,7 +444,7 @@ static void udpadopt(struct udpstate *st){
 	if(param->prev) param->prev->next = param->next;
 	else old->child = param->next;
 	if(param->next) param->next->prev = param->prev;
-	old->childcount--;
+	_3PROXY_ATOMIC_SUB(&old->childcount, 1);
 	_3proxy_sem_unlock(old->childslots);
 	_3proxy_mutex_unlock(&old->counter_mutex);
 	param->srv = srv;

@@ -281,7 +281,7 @@ static void udptotcpend(struct udploop *u, struct udpsession *ss){
 		free(d);
 		ss->data = NULL;
 	}
-	dolog(ss->param, NULL);
+	dologrequest(ss->param, NULL);
 }
 
 const struct udpservice udptotcpservice = {
