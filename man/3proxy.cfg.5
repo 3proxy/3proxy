@@ -258,7 +258,8 @@ WITHSPLICE, the default on Linux.
 .br
 .B -b
 \fISIZE\fR[\fB,\fIPIPESIZE\fR] (for TCP services) read at most \fISIZE\fR bytes at
-once into a connection's buffer: less than the 16K it has, never more.
+once into a connection's buffer: less than the 16K it has, never more. A
+\fISIZE\fR below 4096 is taken as 4096.
 \fIPIPESIZE\fR (Linux, with \fB-s\fR) makes the pipes of splice() hold that many
 bytes instead of 64K, from 4096 to 67108864, e.g. \fB-b,262144\fR: the
 system rounds it up to a power of 2 pages, and gives an unprivileged process
