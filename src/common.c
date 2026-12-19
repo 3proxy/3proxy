@@ -16,7 +16,7 @@ int socks5_setaddr(int family, int atyp, const unsigned char *addr, PROXYSOCKADD
 
 	memset(sa, 0, sizeof(*sa));
 	if(atyp == 4){
-		if(family == 4) return 1;
+		if(family != 6 && family != 46 && family != 64) return 1;
 		len = 16;
 		*SAFAMILY(sa) = AF_INET6;
 		memcpy(SAADDR(sa), addr, 16);

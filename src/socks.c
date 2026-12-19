@@ -277,7 +277,13 @@ CLEANRET:
 		sin = param->srv->intNat;
 		*SAPORT(&sin) = port;
 	    }
-	}    
+	}
+	/* a Unix socket parent has no IP address to report, and sockaddr_un
+	   must not be encoded as IPv6: the client is told 0.0.0.0:0 instead */
+	if(*SAFAMILY(&sin) != AF_INET && *SAFAMILY(&sin) != AF_INET6){
+		memset(&sin, 0, sizeof(sin));
+		*SAFAMILY(&sin) = AF_INET;
+	}
 	if(!param->res) repcode = 0;
 	else if(param->res <= 10) repcode = 2;
 	else if (param->res < 20) repcode = 5;

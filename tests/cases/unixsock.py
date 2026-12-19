@@ -46,8 +46,10 @@ def run(t):
     origin = t.free_port()
     mapped = t.free_port()
     chained = t.free_port()
+    socks_chained = t.free_port()
     adm = t.free_port()
     path = os.path.join(t.tmpdir, "px.sock")
+    socks_path = os.path.join(t.tmpdir, "socks.sock")
     abstract = f"@3proxy-test-{os.getpid()}" if sys.platform.startswith("linux") else None
     url = f"http://127.0.0.1:{origin}/data?size=1000"
 
@@ -74,6 +76,17 @@ def run(t):
             allow *
             parent 1000 http unix:{path} 0
             proxy -p{chained}
+
+            flush
+            auth iponly
+            allow *
+            socks -iunix:{socks_path}
+
+            flush
+            auth iponly
+            allow *
+            parent 1000 socks5 unix:{socks_path} 0
+            socks -p{socks_chained}
         """
         return f"""
             log
@@ -88,12 +101,14 @@ def run(t):
             admin -p{adm}
         """
 
-    server = t.start("unixsock", config(), ports=[origin, mapped, chained, adm])
-    # a build without Unix sockets (NO_UN) never makes the file
+    server = t.start("unixsock", config(),
+                     ports=[origin, mapped, chained, socks_chained, adm])
+    # a build without Unix sockets (NO_UN) never makes the files
     deadline = time.time() + 5
-    while time.time() < deadline and not os.path.exists(path):
+    while time.time() < deadline and not (
+            os.path.exists(path) and os.path.exists(socks_path)):
         time.sleep(0.05)
-    if not os.path.exists(path):
+    if not os.path.exists(path) or not os.path.exists(socks_path):
         t.skip("Unix domain sockets (not supported by this build)")
         return
 
@@ -112,6 +127,11 @@ def run(t):
     r = t.http(url, proxy=f"127.0.0.1:{chained}")
     t.eq(200, r.status, "a proxy chains to a parent on a Unix socket")
     t.eq(1000, r.length, "and the whole answer comes back through the chain")
+
+    r = t.socks_http(f"127.0.0.1:{socks_chained}", url)
+    t.eq(200, r.status, "a SOCKS5 proxy chains to a parent on a Unix socket")
+    t.eq(1000, r.length,
+         "and the SOCKS5 reply is well formed and the whole answer comes back")
 
     # --- reloads: the socket is taken over, its file stays ------------------
     done = {"ok": 0, "failed": 0, "errors": []}

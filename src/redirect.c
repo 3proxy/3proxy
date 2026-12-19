@@ -17,6 +17,15 @@ static FILTER_ACTION ssl_parent(struct clientparam * param){
     return REJECT;
 }
 
+/* The host a TLS connection to this chain entry is verified as: the host it
+   is configured with, or none when it has no address of its own and is
+   reached at the host of the request (address 0.0.0.0), which is the host
+   verified then. */
+static int setchainhost(struct clientparam * param, struct chain * ch){
+	return PARAMSTR(param, tlshost,
+			(ch->exthost && !SAISNULL(&ch->addr))? ch->exthost : NULL);
+}
+
 int clientnegotiate(struct chain * redir, struct clientparam * param, struct sockaddr * addr, unsigned char * hostname){
 	unsigned char *buf;
 	unsigned char *username;
@@ -26,6 +35,7 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 
 	user = redir->extuser;
 	pass = redir->extpass;
+	if(param->srvbufsize < 4096 && bufroom(param, SERVER, 4096)) return 21;
 	buf = param->srvbuf;
 	username = buf + 2048;
 	if(user) {
@@ -36,6 +46,7 @@ int clientnegotiate(struct chain * redir, struct clientparam * param, struct soc
 		}
 	}
 	if(redir->secure){
+	    if(setchainhost(param, redir)) return 21;
 	    res = ssl_parent(param);
 	    if(res != PASS) return res;
 	}
@@ -379,6 +390,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 	/* the parents of the group the chain last picked belongs to */
 	int parents = 0;
 
+	*param->tlshost = 0;
 	/* a query has no destination an ACL entry carries: what binds its
 	   outgoing socket is all a chain can set for it */
 	if((SAISNULL(&param->req) || !*SAPORT(&param->req)) &&
@@ -459,6 +471,7 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 			else {
 				chainaddr(param, cur, &param->sinsr);
 			}
+			if(isparent(cur) && setchainhost(param, cur)) return 21;
 			if(param->operation == UDPASSOC){
 			    SOCKET s;
 			    if(cur->type != R_SOCKS5 && cur->type != R_SOCKS5P) return 70;
@@ -505,7 +518,10 @@ int handleredirect(struct clientparam * param, struct ace * acentry){
 				if(PARAMSTR(param, extusername, (*cur->extuser == '*')? param->username : cur->extuser)) return 21;
 				if(cur->extpass && PARAMSTR(param, extpassword, (*cur->extuser == '*' && *param->password)?param->password : cur->extpass)) return 21;
 			}
-			if(redir->secure) return ssl_parent(param);
+			if(redir->secure){
+			    if(setchainhost(param, redir)) return 21;
+			    return ssl_parent(param);
+			}
 			return 0;
 		}
 		connected = 1;

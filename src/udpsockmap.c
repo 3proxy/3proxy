@@ -198,6 +198,13 @@ int udpsockmap(struct clientparam *param, int timeo)
 	char lastname[256] = "";
 	struct ace *lastace = NULL;
 
+	if (param->srvbufsize < UDPBUFSIZE) {
+		unsigned char *newbuf = malloc(UDPBUFSIZE);
+		if (!newbuf) return 21;
+		if (param->srvbuf != param->srvbufdata) free(param->srvbuf);
+		param->srvbuf = newbuf;
+		param->srvbufsize = UDPBUFSIZE;
+	}
 	cliaddr = param->sincr;
 	if(param->ctrlsock != INVALID_SOCKET){
 		sasize = sizeof(cliaddr);

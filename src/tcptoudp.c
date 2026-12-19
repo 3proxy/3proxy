@@ -38,11 +38,17 @@ static void tcptoudpforward(struct clientparam *param, unsigned char *data, int 
 
 	if(param->bandlimfunc && (*param->bandlimfunc)(param, 0, len)) return;
 	if(param->udp_nhops){
+		int need = 4 + (int)SAADDRLEN(&param->req) + 2;
+
+		for(i = 1; i < param->udp_nhops; i++)
+			need += 4 + (int)SAADDRLEN(&param->udp_relay[i-1]) + 2;
+		if((unsigned)need > param->clibufsize) return;
 		for(i = 1; i < param->udp_nhops; i++)
 			off += socks5_udp_build_hdr(param->clibuf + off, &param->udp_relay[i-1]);
 		off += socks5_udp_build_hdr(param->clibuf + off, &param->req);
 	}
-	if(len > param->clibufsize - off) len = param->clibufsize - off;
+	if((unsigned)off > param->clibufsize) return;
+	if((unsigned)len > param->clibufsize - off) len = (int)(param->clibufsize - off);
 	memcpy(param->clibuf + off, data, len);
 	param->srv->so._sendto(param->sostate, param->remsock, (char *)param->clibuf, off + len, 0,
 		(struct sockaddr *)&param->sinsr, SASIZE(&param->sinsr));
@@ -56,9 +62,10 @@ static void tcptoudpforward(struct clientparam *param, unsigned char *data, int 
 static int tcptoudpframes(struct clientparam *param, unsigned char *b, int *len){
 	int off = 0, n;
 
+	if(param->srvbufsize <= UDPTUN_HDR) return 483;
 	while(*len - off >= UDPTUN_HDR){
 		n = udptunget(b + off);
-		if(n > param->srvbufsize - UDPTUN_HDR) return 483;
+		if((unsigned)n > param->srvbufsize - UDPTUN_HDR) return 483;
 		if(*len - off < UDPTUN_HDR + n) break;
 		tcptoudpforward(param, b + off + UDPTUN_HDR, n);
 		off += UDPTUN_HDR + n;
@@ -87,6 +94,7 @@ static int tcptoudpmap(struct clientparam *param, int timeo){
 	int bufsize = param->srvbufsize;
 	int len = 0, res, n, hs = HS_MAYBE, hscan = 0;
 
+	if(bufsize <= UDPTUN_HDR || param->clibufsize <= UDPTUN_HDR) return 483;
 	for(;;){
 		fds[0].fd = param->clisock;
 		fds[0].events = POLLIN;
