@@ -216,6 +216,7 @@ struct extparam conf = {
 	.authcachetype = 6,
 	.authcachetime = 600,
 	.filtermaxsize = 1048576,
+	.http_cache_size = DEFAULT_HTTP_CACHE_SIZE,
 	.gracetraf = 0,
 	.gracenum = 0,
 	.gracedelay = 0,

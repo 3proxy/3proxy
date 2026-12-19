@@ -457,6 +457,7 @@ int op_admin_services(struct httpreq *r, const unsigned char *params);
 #endif
 #ifdef WITH_HTTPSRV
 void * httpsrvchild(struct clientparam * param);
+void httpsrv_cacheclear(void);
 int httpopbyname(const unsigned char *name);
 int httpchunk(struct clientparam *param, const char *buf, int len);
 void freehttprules(struct httprule *rule);

@@ -202,6 +202,10 @@ int
 
 #define MAX_HASH_SIZE (64)
 #define UDPBUFSIZE 16384
+/* Total file bytes the httpsrv cache may hold; http_cache_size overrides it. */
+#ifndef DEFAULT_HTTP_CACHE_SIZE
+#define DEFAULT_HTTP_CACHE_SIZE (16 * 1024 * 1024)
+#endif
 
 extern char* NULLADDR;
 typedef enum {
@@ -832,6 +836,7 @@ struct extparam {
 		demon, maxchild, backlog, needreload, timetoexit, version, noforce, bandlimver, parentretries;
 	unsigned authcachetype, authcachetime;
 	int filtermaxsize;
+	uint64_t http_cache_size;	/* total bytes kept by the httpsrv cache */
 	int gracetraf, gracenum, gracedelay;
 	int maxseg;
 	unsigned char *logname, **archiver;
