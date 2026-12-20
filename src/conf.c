@@ -1474,11 +1474,15 @@ static int h_radius_no_message_authenticator_check(int argc, unsigned char **arg
 	return 0;
 }
 static int h_radius_message_authenticator(int argc, unsigned char **argv){
-	conf.radius_no_message_authenticator = 0;
+	if(!strcmp((char *)argv[1], "on")) conf.radius_no_message_authenticator = 0;
+	else if(!strcmp((char *)argv[1], "off")) conf.radius_no_message_authenticator = 1;
+	else return 1;
 	return 0;
 }
 static int h_radius_message_authenticator_check(int argc, unsigned char **argv){
-	conf.radius_no_message_authenticator_check = 0;
+	if(!strcmp((char *)argv[1], "on")) conf.radius_no_message_authenticator_check = 0;
+	else if(!strcmp((char *)argv[1], "off")) conf.radius_no_message_authenticator_check = 1;
+	else return 1;
 	return 0;
 }
 #endif
@@ -1783,8 +1787,8 @@ struct commands commandhandlers[]={
 	{NULL, "radius", h_radius, 3, 0},
 	{NULL, "radius_no_message_authenticator", h_radius_no_message_authenticator, 1, 1},
 	{NULL, "radius_no_message_authenticator_check", h_radius_no_message_authenticator_check, 1, 1},
-	{NULL, "radius_message_authenticator", h_radius_message_authenticator, 1, 1},
-	{NULL, "radius_message_authenticator_check", h_radius_message_authenticator_check, 1, 1},
+	{NULL, "radius_message_authenticator", h_radius_message_authenticator, 2, 2},
+	{NULL, "radius_message_authenticator_check", h_radius_message_authenticator_check, 2, 2},
 #endif
 #ifndef _WIN32
 	{NULL, "setuid", h_setuid, 2, 2},
