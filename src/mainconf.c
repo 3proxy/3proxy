@@ -854,6 +854,7 @@ void srvinit(struct srvparam * srv, struct clientparam *param){
  param->climark = -1;
  *SAFAMILY(&param->req) = *SAFAMILY(&param->sinsl) = *SAFAMILY(&param->sinsr) = *SAFAMILY(&param->sincr) = *SAFAMILY(&param->sincl) = AF_INET;
  _3proxy_mutex_init(&srv->counter_mutex);
+ _3PROXY_ATOMIC_INIT(&srv->childcount);
  (void)_3proxy_sem_init_timed(srv->childslots, srv->maxchild, srv->maxchild);
  srv->intsa = conf->intsa;
  srv->extsa = conf->extsa;
@@ -946,6 +947,7 @@ void srvrelease(struct srvparam * srv){
  if(srv->authfuncs)freeauth(srv->authfuncs);
 #endif
  _3proxy_mutex_destroy(&srv->counter_mutex);
+ _3PROXY_ATOMIC_DESTROY(&srv->childcount);
  _3proxy_sem_destroy(srv->childslots);
  if(srv->target) free(srv->target);
  logput(srv->logger);
