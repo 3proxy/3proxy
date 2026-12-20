@@ -8,7 +8,7 @@ data and the report, not that the kernel took it.
 
 
 def run(t):
-    if not t.skip_unless("httpsrv", "ssl"):
+    if not t.skip_unless("httpsrv", "ssl", "ssl_ip_san"):
         return
     certs = t.certs()
     if not certs:
