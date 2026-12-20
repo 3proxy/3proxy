@@ -22,7 +22,11 @@ import threading
 import time
 
 
-JOURNAL = []           # the time and the port of every connection taken
+# The time and the port of every connection taken. The time is read from a
+# monotonic clock, which orders the attempts on every system: the system
+# time counts in ticks of 15.6 ms in a Python before 3.13 on Windows, as
+# long as all the attempts of one request take.
+JOURNAL = []
 LOCK = threading.Lock()
 
 
@@ -44,7 +48,7 @@ class CountingParent:
             except OSError:
                 return
             with LOCK:
-                JOURNAL.append((time.time(), self.port))
+                JOURNAL.append((time.monotonic(), self.port))
             conn.close()
 
     def close(self):
