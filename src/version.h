@@ -1,14 +1,14 @@
 #ifndef VERSION
-#define VERSION "3proxy-0.9.9.5"
+#define VERSION "3proxy-0.9.9.6"
 #endif
 #ifndef BUILDDATE
-#define BUILDDATE "261205110547"
+#define BUILDDATE "261220115610"
 #endif
 #define MAJOR3PROXY 0
 #define SUBMAJOR3PROXY 9
 #define MINOR3PROXY 9
-#define SUBMINOR3PROXY 5
-#define RELEASE3PROXY "3proxy-0.9.9.5(" BUILDDATE ")\0"
+#define SUBMINOR3PROXY 6
+#define RELEASE3PROXY "3proxy-0.9.9.6(" BUILDDATE ")\0"
 #ifndef YEAR3PROXY
 #define YEAR3PROXY "2026"
 #endif
