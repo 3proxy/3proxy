@@ -1025,6 +1025,8 @@ struct extparam {
 	struct radserver radiuslist[MAXRADIUS];
 	int nradservers;
 	char radiussecret[64];
+	int radius_no_message_authenticator;
+	int radius_no_message_authenticator_check;
 	/* the services which use it and whoever else holds it (confhold()):
 	   freed when none does and it is no longer the one in force */
 	int refs;
