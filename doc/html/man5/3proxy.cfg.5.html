@@ -542,11 +542,16 @@ authentication. RADIUS feature is currently
 experimental.</p>
 
 
-<p style="margin-left:9%; margin-top: 1em"><b>radius_no_message_authenticator</b>
-- do not send Message-Authenticator attribute in RADIUS
-Access-Request <b><br>
-radius_no_message_authenticator_check</b> - do not verify
-Message-Authenticator attribute in RADIUS replies</p>
+<p style="margin-left:9%; margin-top: 1em"><b>radius_message_authenticator</b>
+on|off - send Message-Authenticator attribute in RADIUS
+Access-Request (on by default) <b><br>
+radius_message_authenticator_check</b> on|off - verify
+Message-Authenticator attribute in RADIUS replies (on by
+default) <b><br>
+radius_no_message_authenticator</b> - same as
+radius_message_authenticator off <b><br>
+radius_no_message_authenticator_check</b> - same as
+radius_message_authenticator_check off</p>
 
 <p style="margin-left:9%; margin-top: 1em"><b>nserver</b>
 <i>&lt;ipaddr&gt;</i>[:<i>port</i>][/<i>tcp</i>] <br>
