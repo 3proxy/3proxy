@@ -515,6 +515,13 @@ Framed-IP-Address / Framed-IPv6-Address (IP to assign to user), Reply-Message.
 Use \fBauthcache\fR to speedup authentication. RADIUS feature is currently experimental.
 
 .br
+.BR radius_no_message_authenticator
+- do not send Message-Authenticator attribute in RADIUS Access-Request
+.br
+.BR radius_no_message_authenticator_check
+- do not verify Message-Authenticator attribute in RADIUS replies
+
+.br
 .BR nserver
 \fI<ipaddr>\fR[:\fIport\fR][/\fItcp\fR]
 .br

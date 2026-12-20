@@ -743,6 +743,8 @@ struct extparam {
 	time_t logtime, time;
 	unsigned logdumpsrv, logdumpcli;
 	char delimchar;
+	int radius_no_message_authenticator;
+	int radius_no_message_authenticator_check;
 };
 
 struct property {

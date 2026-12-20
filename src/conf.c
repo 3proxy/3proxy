@@ -1465,6 +1465,14 @@ static int h_radius(int argc, unsigned char **argv){
 	}
 	return 0;
 }
+static int h_radius_no_message_authenticator(int argc, unsigned char **argv){
+	conf.radius_no_message_authenticator = 1;
+	return 0;
+}
+static int h_radius_no_message_authenticator_check(int argc, unsigned char **argv){
+	conf.radius_no_message_authenticator_check = 1;
+	return 0;
+}
 #endif
 static int h_authcache(int argc, unsigned char **argv){
 	int authcachesize = 0;
@@ -1765,6 +1773,8 @@ struct commands commandhandlers[]={
 	{NULL, "maxseg", h_maxseg, 2, 2},
 #ifndef NORADIUS
 	{NULL, "radius", h_radius, 3, 0},
+	{NULL, "radius_no_message_authenticator", h_radius_no_message_authenticator, 1, 1},
+	{NULL, "radius_no_message_authenticator_check", h_radius_no_message_authenticator_check, 1, 1},
 #endif
 #ifndef _WIN32
 	{NULL, "setuid", h_setuid, 2, 2},
@@ -2068,6 +2078,8 @@ void freeconf(struct extparam *confp){
  *SAFAMILY(&confp->extsa) = AF_INET;
  confp->maxchild = DEFAULT_MAXCHILD;
  confp->backlog = 0;
+ confp->radius_no_message_authenticator = 0;
+ confp->radius_no_message_authenticator_check = 0;
  resolvfunc = NULL;
  numservers = 0;
  acl = confp->acl;
