@@ -7,6 +7,9 @@
 */
 
 #include "proxy.h"
+#ifdef WITH_WOLFSSL
+#include <wolfssl/options.h>
+#endif
 #ifdef __linux__
 #include <sched.h>
 #endif
@@ -253,8 +256,12 @@ char * printfeatures(char *sep){
 	ADDFEATURE("ssl");
 #ifdef WITH_WOLFSSL
 	ADDFEATURE("wolfssl");
+#ifdef WOLFSSL_IP_ALT_NAME
+	ADDFEATURE("ssl_ip_san");
+#endif
 #else
 	ADDFEATURE("openssl");
+	ADDFEATURE("ssl_ip_san");
 #endif
 #endif
 #ifndef NORADIUS

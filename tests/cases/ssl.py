@@ -103,19 +103,23 @@ def run(t):
     """, ports=[origin, parent, client])
 
     through = f"127.0.0.1:{client}"
-    r = t.http(f"http://127.0.0.1:{origin}/echo", proxy=through)
-    t.eq(200, r.status, "a request through the TLS chain arrives")
-    t.contains(r, "path=/echo", "the origin sees the chained request")
+    if not t.has("ssl_ip_san"):
+        t.skip("a TLS chain whose parent is named by IP "
+               "(this build cannot read IP addresses from certificates)")
+    else:
+        r = t.http(f"http://127.0.0.1:{origin}/echo", proxy=through)
+        t.eq(200, r.status, "a request through the TLS chain arrives")
+        t.contains(r, "path=/echo", "the origin sees the chained request")
 
-    # the origin is reached by the parent, not by the client proxy
-    t.contains(r, "peer.addr=127.0.0.1", "the parent makes the final connection")
+        # the origin is reached by the parent, not by the client proxy
+        t.contains(r, "peer.addr=127.0.0.1", "the parent makes the final connection")
 
-    t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000",
-                       proxy=through).length,
-         "a body survives the TLS chain")
-    t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000&chunked=1",
-                       proxy=through).length,
-         "a chunked body survives the TLS chain")
+        t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000",
+                           proxy=through).length,
+             "a body survives the TLS chain")
+        t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000&chunked=1",
+                           proxy=through).length,
+             "a chunked body survives the TLS chain")
 
     t.stop_all()
 
