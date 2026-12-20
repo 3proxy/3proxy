@@ -605,7 +605,7 @@ int radsend(struct clientparam * param, int auth, int stop){
 	    total_length+= (len+2);
 	}
 
-	if(auth){
+	if(auth && !param->srv->config->radius_no_message_authenticator){
 	    *ptr++ = PW_MESSAGE_AUTHENTICATOR;
 	    *ptr++ = 2 + AUTH_VECTOR_LEN;
 	    ma = ptr;
@@ -617,12 +617,12 @@ int radsend(struct clientparam * param, int auth, int stop){
 	total_length+=(4+AUTH_VECTOR_LEN);
 	packet.length = htons(total_length);
 	
-	if(auth){
+	if(ma){
 		if(hmac_md5(ma, (const unsigned char *)param->srv->config->radiussecret,
 			    (int)strlen(param->srv->config->radiussecret),
 			    (const unsigned char *)&packet, total_length)) return 4;
 	}
-	else {
+	else if(!auth){
 		len = strlen(param->srv->config->radiussecret);
 		memcpy(ptr,param->srv->config->radiussecret,len);
 		md5_calc(packet.vector, (u_char *)&packet, total_length + len);
@@ -708,7 +708,8 @@ int radsend(struct clientparam * param, int auth, int stop){
 			continue;
 		}
 
-		if(auth && check_message_authenticator((char *)&rpacket, data_len,
+		if(auth && !param->srv->config->radius_no_message_authenticator_check &&
+		   check_message_authenticator((char *)&rpacket, data_len,
 			param->srv->config->radiussecret)){
 			continue;
 		}
