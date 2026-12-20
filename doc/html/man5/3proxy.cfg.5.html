@@ -541,6 +541,13 @@ user), Reply-Message. Use <b>authcache</b> to speedup
 authentication. RADIUS feature is currently
 experimental.</p>
 
+
+<p style="margin-left:9%; margin-top: 1em"><b>radius_no_message_authenticator</b>
+- do not send Message-Authenticator attribute in RADIUS
+Access-Request <b><br>
+radius_no_message_authenticator_check</b> - do not verify
+Message-Authenticator attribute in RADIUS replies</p>
+
 <p style="margin-left:9%; margin-top: 1em"><b>nserver</b>
 <i>&lt;ipaddr&gt;</i>[:<i>port</i>][/<i>tcp</i>] <br>
 Nameserver to use for name resolutions. If none specified
