@@ -22,7 +22,13 @@ import threading
 import time
 
 
-JOURNAL = []           # the time and the port of every connection taken
+# The time and the port of every connection taken. The time is read with
+# time.perf_counter(), which every supported system counts in steps far
+# below the time all the attempts of one request take. In a Python before
+# 3.13 on Windows both time.time() and time.monotonic() count in ticks of
+# 15.6 ms, as long as all five attempts of a request, and the order of the
+# attempts came down to the port numbers.
+JOURNAL = []
 LOCK = threading.Lock()
 
 
@@ -44,7 +50,7 @@ class CountingParent:
             except OSError:
                 return
             with LOCK:
-                JOURNAL.append((time.time(), self.port))
+                JOURNAL.append((time.perf_counter(), self.port))
             conn.close()
 
     def close(self):
