@@ -105,19 +105,23 @@ def run(t):
     """, ports=[origin, parent, client])
 
     through = f"127.0.0.1:{client}"
-    r = t.http(f"http://127.0.0.1:{origin}/echo", proxy=through)
-    t.eq(200, r.status, "a request through the TLS chain arrives")
-    t.contains(r, "path=/echo", "the origin sees the chained request")
+    if not t.has("ssl_ip_san"):
+        t.skip("a TLS chain whose parent is named by IP "
+               "(this build cannot read IP addresses from certificates)")
+    else:
+        r = t.http(f"http://127.0.0.1:{origin}/echo", proxy=through)
+        t.eq(200, r.status, "a request through the TLS chain arrives")
+        t.contains(r, "path=/echo", "the origin sees the chained request")
 
-    # the origin is reached by the parent, not by the client proxy
-    t.contains(r, "peer.addr=127.0.0.1", "the parent makes the final connection")
+        # the origin is reached by the parent, not by the client proxy
+        t.contains(r, "peer.addr=127.0.0.1", "the parent makes the final connection")
 
-    t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000",
-                       proxy=through).length,
-         "a body survives the TLS chain")
-    t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000&chunked=1",
-                       proxy=through).length,
-         "a chunked body survives the TLS chain")
+        t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000",
+                           proxy=through).length,
+             "a body survives the TLS chain")
+        t.eq(10000, t.http(f"http://127.0.0.1:{origin}/data?size=10000&chunked=1",
+                           proxy=through).length,
+             "a chunked body survives the TLS chain")
 
     t.stop_all()
 
@@ -280,8 +284,12 @@ def run(t):
          "ssl_cli refuses a certificate for another host")
     t.eq(200, connect_status(verify, "sni.test", tls_origin),
          "ssl_cli accepts a certificate for the target host")
-    t.eq(200, connect_status(verify, "127.0.0.1", tls_origin),
-         "and one naming the IP of a target asked for by its IP")
+    if t.has("ssl_ip_san"):
+        t.eq(200, connect_status(verify, "127.0.0.1", tls_origin),
+             "and one naming the IP of a target asked for by its IP")
+    else:
+        t.skip("an IP address in a certificate "
+               "(this build cannot read IP addresses from certificates)")
     t.eq(200, connect_status(verify_sni, "wrong.example", tls_origin),
          "with ssl_client_sni the upstream is verified as that name")
     t.ne(200, connect_status(verify_missing, "sni.test", tls_origin),
@@ -341,8 +349,12 @@ def run(t):
          "a secure parent with a certificate for another host is refused")
     # a parent with address 0.0.0.0 is reached at the host of the request, so
     # that is the host its certificate is checked against
-    t.eq(200, t.http(url, proxy=f"127.0.0.1:{parent_any}").status,
-         "a parent with address 0.0.0.0 is verified as the IP of the request")
+    if t.has("ssl_ip_san"):
+        t.eq(200, t.http(url, proxy=f"127.0.0.1:{parent_any}").status,
+             "a parent with address 0.0.0.0 is verified as the IP of the request")
+    else:
+        t.skip("an IP address in a certificate "
+               "(this build cannot read IP addresses from certificates)")
     t.eq(200, t.http(f"http://sni.test:{plain_origin}/echo",
                      proxy=f"127.0.0.1:{parent_any}").status,
          "and as the host name of the request")
