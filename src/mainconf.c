@@ -11,6 +11,10 @@
    service copied from the configuration and freed.
    Part of proxymain.c, which includes it. */
 
+#ifdef WITH_WOLFSSL
+#include <wolfssl/options.h>
+#endif
+
 #ifdef _WIN32
 /* Present since Windows 7 (SO_PORT_SCALABILITY) and Windows 10 / Server 2019
    (SO_REUSE_UNICASTPORT), define them if the SDK is older so the options can
@@ -98,8 +102,12 @@ char * printfeatures(char *sep){
 	ADDFEATURE("ssl");
 #ifdef WITH_WOLFSSL
 	ADDFEATURE("wolfssl");
+#ifdef WOLFSSL_IP_ALT_NAME
+	ADDFEATURE("ssl_ip_san");
+#endif
 #else
 	ADDFEATURE("openssl");
+	ADDFEATURE("ssl_ip_san");
 #endif
 #endif
 #ifndef NORADIUS
