@@ -279,6 +279,8 @@ struct extparam conf = {
 	.logdumpsrv = 0,
 	.logdumpcli = 0,
 	.delimchar = '@',
+	.radius_no_message_authenticator = 1,
+	.radius_no_message_authenticator_check = 1,
 };
 
 int numservers=0;
