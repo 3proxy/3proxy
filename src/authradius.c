@@ -181,6 +181,53 @@ void md5_calc(unsigned char *output, unsigned char *input,
 	mdh_free(ctx);
 }
 
+#define HMAC_BLOCK_LEN 64
+static int hmac_md5(unsigned char *digest, const unsigned char *key,
+		    int keylen, const unsigned char *data, int len)
+{
+	unsigned char k[HMAC_BLOCK_LEN], pad[HMAC_BLOCK_LEN];
+	unsigned char inner[AUTH_VECTOR_LEN];
+	unsigned int dlen = AUTH_VECTOR_LEN;
+	mdh_ctx *ctx;
+	int i;
+
+	if(keylen < 0) return 1;
+	memset(k, 0, sizeof(k));
+	if(keylen > HMAC_BLOCK_LEN){
+		if(!(ctx = mdh_init(MDH_MD5, 16))) return 1;
+		if(!mdh_update(ctx, key, (unsigned)keylen) ||
+		   !mdh_final(ctx, k, &dlen)){
+			mdh_free(ctx);
+			return 1;
+		}
+		mdh_free(ctx);
+	}
+	else if(keylen) memcpy(k, key, (size_t)keylen);
+
+	for(i = 0; i < HMAC_BLOCK_LEN; i++) pad[i] = k[i] ^ 0x36;
+	dlen = AUTH_VECTOR_LEN;
+	if(!(ctx = mdh_init(MDH_MD5, 16))) return 1;
+	if(!mdh_update(ctx, pad, sizeof(pad)) ||
+	   !mdh_update(ctx, data, (unsigned)len) ||
+	   !mdh_final(ctx, inner, &dlen)){
+		mdh_free(ctx);
+		return 1;
+	}
+	mdh_free(ctx);
+
+	for(i = 0; i < HMAC_BLOCK_LEN; i++) pad[i] = k[i] ^ 0x5c;
+	dlen = AUTH_VECTOR_LEN;
+	if(!(ctx = mdh_init(MDH_MD5, 16))) return 1;
+	if(!mdh_update(ctx, pad, sizeof(pad)) ||
+	   !mdh_update(ctx, inner, AUTH_VECTOR_LEN) ||
+	   !mdh_final(ctx, digest, &dlen)){
+		mdh_free(ctx);
+		return 1;
+	}
+	mdh_free(ctx);
+	return 0;
+}
+
 
 
 
@@ -213,6 +260,34 @@ static int calc_replydigest(char *packet, char *original, const char *secret, in
 	 *	Return 0 if OK, 2 if not OK.
 	 */
 	return	memcmp(calc_vector, calc_digest, AUTH_VECTOR_LEN) ? 2 : 0;
+}
+
+static int check_message_authenticator(char *packet, int len, const char *secret)
+{
+	unsigned char *attr = (unsigned char *)packet + 20;
+	int count = len - 20;
+	unsigned char got[AUTH_VECTOR_LEN], calc[AUTH_VECTOR_LEN];
+	int found = 0;
+
+	while(count >= 2){
+		if(attr[1] < 2 || attr[1] > count) return 2;
+		if(attr[0] == PW_MESSAGE_AUTHENTICATOR){
+			if(found || attr[1] != 2 + AUTH_VECTOR_LEN) return 2;
+			memcpy(got, attr + 2, AUTH_VECTOR_LEN);
+			memset(attr + 2, 0, AUTH_VECTOR_LEN);
+			if(hmac_md5(calc, (const unsigned char *)secret,
+				    (int)strlen(secret), (const unsigned char *)packet, len)){
+				memcpy(attr + 2, got, AUTH_VECTOR_LEN);
+				return 2;
+			}
+			memcpy(attr + 2, got, AUTH_VECTOR_LEN);
+			if(memcmp(got, calc, AUTH_VECTOR_LEN)) return 2;
+			found = 1;
+		}
+		count -= attr[1];
+		attr += attr[1];
+	}
+	return count? 2 : 0;
 }
 
 #define AUTH_PASS_LEN (16)
@@ -308,6 +383,7 @@ int radsend(struct clientparam * param, int auth, int stop){
 	int data_len;
 	int count=0;
 	uint8_t *attr;
+	uint8_t *ma = NULL;
 	long vendor=0;
 	int vendorlen=0;
 	char buf[64];
@@ -527,10 +603,24 @@ int radsend(struct clientparam * param, int auth, int stop){
 	    total_length+= (len+2);
 	}
 
+	if(auth){
+	    *ptr++ = PW_MESSAGE_AUTHENTICATOR;
+	    *ptr++ = 2 + AUTH_VECTOR_LEN;
+	    ma = ptr;
+	    memset(ptr, 0, AUTH_VECTOR_LEN);
+	    ptr += AUTH_VECTOR_LEN;
+	    total_length += 2 + AUTH_VECTOR_LEN;
+	}
+
 	total_length+=(4+AUTH_VECTOR_LEN);
 	packet.length = htons(total_length);
 	
-	if(!auth){
+	if(auth){
+		if(hmac_md5(ma, (const unsigned char *)param->srv->config->radiussecret,
+			    (int)strlen(param->srv->config->radiussecret),
+			    (const unsigned char *)&packet, total_length)) return 4;
+	}
+	else {
 		len = strlen(param->srv->config->radiussecret);
 		memcpy(ptr,param->srv->config->radiussecret,len);
 		md5_calc(packet.vector, (u_char *)&packet, total_length + len);
@@ -599,6 +689,11 @@ int radsend(struct clientparam * param, int auth, int stop){
 
 		total_length = ntohs(rpacket.length);
 		if (data_len != total_length) {
+			continue;
+		}
+
+		if(auth && check_message_authenticator((char *)&rpacket, data_len,
+			param->srv->config->radiussecret)){
 			continue;
 		}
 
