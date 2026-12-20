@@ -679,7 +679,12 @@ password check; the name may be spoofed. <b><br>
 strong</b> - username/password authentication required. It
 will work with SOCKSv5, FTP, POP3 and HTTP proxy. <b><br>
 cache</b> - cached authentication, may be used with
-&acute;authcache&acute;. <b><br>
+&acute;authcache&acute;. A service puts a successful
+authentication in the cache only when its <b>auth</b> line
+contains <b>cache</b> or <b>cacheacl</b>. A service with
+<b>auth strong</b> alone does not fill the cache for a
+<b>cacheacl</b> service, use <b>cache strong</b> instead.
+<b><br>
 cacheacl</b> - cached authentication, same as <b>cache</b>
 but the ACL authorization result is also cached and not
 re-evaluated on each request. Faster than <b>cache</b>, but
@@ -1073,9 +1078,9 @@ of that connection, so the next attempt, see
 <b>parentretries</b>, goes to another member of the group
 instead of the same parent again. Its share is spread over
 the parents of the group which are left, in proportion to
-their weights. A parent is only taken out while the
-attempts left are not more than the parents of its group:
-with attempts to spare, as with a single parent and
+their weights. A parent is only taken out while the attempts
+left are not more than the parents of its group: with
+attempts to spare, as with a single parent and
 <b>parentretries</b> above 1, a parent which failed is
 picked again. <br>
 Weight 0 marks a fallback parent. Such a parent takes no
@@ -1504,7 +1509,16 @@ client maximum TLS version <b><br>
 ssl_server_max_proto_version</b> <i>tls_version</i> - TLS
 server maximum TLS version <b><br>
 ssl_client_verify</b> - verify the certificate for the
-upstream server (used with ssl_mitm or ssl_cli) <b><br>
+upstream server (used with ssl_mitm or ssl_cli): it must be
+signed by a trusted CA and name the host asked for, or the
+IP address of the target when the target is given as one.
+The name checked, and sent as SNI, is the one
+<b>ssl_client_sni</b> gives when it is set, else the host
+asked for. A secure parent (<b>ssl_client_mode</b> 3) is
+checked as the parent it is configured with, or, when its
+address is 0.0.0.0, as the host of the request. A parent on
+a Unix socket has no host name and needs
+<b>ssl_client_sni</b>. <b><br>
 ssl_client_no_verify</b> - do not verify the certificate for
 the upstream server (default) <b><br>
 ssl_server_verify</b> - require client certificate
@@ -1525,8 +1539,10 @@ ssl_client_ca_dir</b> <i>/path/to/cadir</i> - CA directory
 for ssl_client_verify <b><br>
 ssl_client_ca_store</b> <i>/path/to/castore</i> - CA store
 for ssl_client_verify (OpenSSL 3.0+) <b><br>
-ssl_client_sni</b> <i>hostname</i> - SNI hostname to send to
-upstream server <b><br>
+ssl_client_sni</b> <i>hostname</i> - the name of the
+upstream server: sent to it as SNI and, with
+<b>ssl_client_verify</b>, the name its certificate is
+checked against, instead of the host asked for <b><br>
 ssl_client_alpn</b> <i>protocol1 protocol2 ...</i> - ALPN
 protocols to negotiate with upstream server <b><br>
 ssl_client_mode</b> <i>mode</i> - when to establish TLS
@@ -1781,6 +1797,18 @@ http file * /err/** &quot;/usr/local/web/404.html&quot;
 text/html * &quot;X-Served: static&quot; 404 <br>
 http reply * /health** 200 &quot;X-Health: ok&quot; <br>
 http reply * /down** 503 &quot;Retry-After: 30&quot;</p>
+
+
+<p style="margin-left:9%; margin-top: 1em"><b>http_cache_size</b>
+<i>BYTES</i> <br>
+Maximum total size of files the <b>http cache</b> operations
+keep in memory. A suffix <b>k</b>, <b>m</b> or <b>g</b> may
+be used. The default is 16 megabytes; <b>0</b> disables
+caching and serves cached rules as <b>file</b> would. Files
+larger than this limit are served as <b>file</b> would, and
+the oldest entries are evicted when the cache is full. A
+successful configuration reload clears the cache. <br>
+http_cache_size 16M</p>
 
 
 <p style="margin-left:9%; margin-top: 1em"><b>http_content_type</b>
