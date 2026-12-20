@@ -927,7 +927,6 @@ void srvstop(struct srvparam * srv){
  srv->srvsock = INVALID_SOCKET;
  if(srv->cbsock != INVALID_SOCKET) so._closesocket(srv->so.state, srv->cbsock);
  srv->cbsock = INVALID_SOCKET;
- srv->service = S_ZOMBIE;
  /* Every child returns its slot as the last thing it does with the service,
    so once all of them are back no child is left. A child posts its slot
    holding the mutex: taking the mutex once more waits for the last one to
@@ -935,6 +934,7 @@ void srvstop(struct srvparam * srv){
  for(i = srv->maxchild; i; i--) _3proxy_sem_lock(srv->childslots);
  _3proxy_mutex_lock(&srv->counter_mutex);
  _3proxy_mutex_unlock(&srv->counter_mutex);
+ srv->service = S_ZOMBIE;
 }
 
 /* What a stopped service holds: once the lines logged for it, which refer
