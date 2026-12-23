@@ -22,7 +22,7 @@ int socksend(struct clientparam *param, SOCKET sock, unsigned char * buf, int bu
 		sent += res;
 		continue;
 	}
-	if(res < 0 && errno != EAGAIN && errno != EINTR) break;
+	if(res == 0 || (res < 0 && errno != EAGAIN && errno != EINTR)) break;
 	res = param?param->srv->so._poll(param->sostate, &fds, 1, to*1000):so._poll(so.state, &fds, 1, to*1000);
 	if(res < 0 && (errno == EAGAIN || errno == EINTR)) continue;
 	if(res < 1) break;
