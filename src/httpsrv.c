@@ -123,6 +123,25 @@ static int copyfield(char *dst, size_t size, const char *src)
 	return 0;
 }
 
+/* A Content-Length value: decimal digits only, with optionally spaces and
+   the line end after them. Returns 1 for anything else. */
+static int parsecontentlength(const unsigned char *value, uint64_t *len)
+{
+	uint64_t v = 0;
+	const unsigned char *p = value;
+
+	if(!isdigit(*p)) return 1;
+	do {
+		unsigned d = (unsigned)(*p - '0');
+		if(v > ((uint64_t)-1 - d) / 10) return 1;
+		v = v * 10 + d;
+	} while(isdigit(*++p));
+	while(*p == ' ' || *p == '\t') p++;
+	if(*p != 0 && *p != '\r' && *p != '\n') return 1;
+	*len = v;
+	return 0;
+}
+
 static int64_t qparam(const char *query, const char *name, int64_t def)
 {
 	const char *p;
@@ -1368,7 +1387,7 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 	char rootpath[2];
 	char *sp, *q;
 	struct httprule *rule;
-	int i, hdrs = 0;
+	int i, hdrs = 0, clseen = 0;
 
 	/* The request is kept in the client buffer as it is read, so that one
 	   handed to the proxy can be read there again from the start. One which
@@ -1496,6 +1515,7 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 			else if(headertoken(sp, "keep-alive")) r->keepalive = 1;
 		}
 		else if(!strncasecmp(buf, "transfer-encoding:", 18)){
+			if(clseen) RETURN(711);
 			/* A body this server does not know how to read leaves the
 			   stream at an unknown place, so the connection ends with
 			   this request. */
@@ -1505,7 +1525,15 @@ static int httpsrv_request(struct clientparam *param, struct httpreq *r)
 			r->ims = parsehttpdate(buf + 18);
 		}
 		else if(!strncasecmp(buf, "content-length:", 15)){
-			sscanf(buf + 15, "%"SCNu64"", &r->contentlen);
+			uint64_t cl;
+			const char *v = buf + 15;
+
+			if(r->chunkedreq) RETURN(711);
+			while(isspace((unsigned char)*v)) v++;
+			if(parsecontentlength((const unsigned char *)v, &cl)) RETURN(711);
+			if(clseen && cl != r->contentlen) RETURN(711);
+			r->contentlen = cl;
+			clseen = 1;
 		}
 	}
 

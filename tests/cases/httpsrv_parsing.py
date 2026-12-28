@@ -52,6 +52,13 @@ def run(t):
     t.not_contains(t.raw(srv, "GET\r\n\r\n"), "200 OK",
                    "a request line with no URL is not served")
 
+    for extra in ("Content-Length: 0\r\nTransfer-Encoding: chunked\r\n",
+                  "Transfer-Encoding: chunked\r\nContent-Length: 0\r\n"):
+        t.contains(request("/echo", extra=extra), "400 Bad Request",
+                   "both Content-Length and Transfer-Encoding are refused")
+    t.contains(request("/echo", extra="Content-Length: 0\r\nContent-Length: 4\r\n"),
+               "400 Bad Request", "conflicting Content-Length headers are refused")
+
     # an over-long path has to be refused rather than quietly truncated to
     # something shorter that might match another rule
     t.not_contains(request("/echo" + "a" * 9000), "200 OK",

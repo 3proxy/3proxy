@@ -228,6 +228,48 @@ def run(t):
     t.ok("in absolute form, whole") if head.startswith(want) else \
         t.fail("in absolute form, whole", "GET http://.../rrr", head[:80])
 
+    # --- a header name ends at its colon, never at a longer name -----------
+    origin.requests.clear()
+    smuggled = b"GET /smuggled HTTP/1.1\r\nHost: b\r\nX-Pad: A\r\n\r\n"
+    got = session(proxy,
+        b"POST " + base.encode() + b"/clx HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        b"Content-Length: 0\r\nContent-LengthX: " + str(len(smuggled)).encode() +
+        b"\r\nConnection: close\r\n\r\n" + smuggled, 1)
+    t.contains(got.decode("latin-1"), "200 OK",
+               "a longer name starting like Content-Length is not Content-Length")
+    t.eq([b"/clx"], [h.split(b" ")[1] for h, _ in origin.requests],
+         "and no smuggled request reaches the server")
+    t.eq(b"", origin.requests[0][1] if origin.requests else b"?",
+         "and the next request is not taken for its body")
+
+    origin.requests.clear()
+    got = session(proxy,
+        b"POST " + base.encode() + b"/tex HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+        b"Content-Length: 0\r\nTransfer-EncodingX: chunked\r\nConnection: close\r\n\r\n"
+        b"0\r\n\r\n" + smuggled, 1)
+    t.contains(got.decode("latin-1"), "200 OK",
+               "a longer name starting like Transfer-Encoding is not Transfer-Encoding")
+    t.eq([b"/tex"], [h.split(b" ")[1] for h, _ in origin.requests],
+         "and chunked framing does not come from it")
+    t.eq(b"", origin.requests[0][1] if origin.requests else b"?",
+         "and the next request is left alone")
+
+    origin.requests.clear()
+    got = session(proxy, request(b"/dupl", b"Content-Length: 0\r\nContent-Length: 45\r\n"), 1)
+    t.contains(got.decode("latin-1"), "400 Bad Request",
+               "conflicting Content-Length headers are refused")
+    t.eq(0, len(origin.requests), "and nothing is sent to the server")
+
+    for extra, order in (
+        (b"Content-Length: 0\r\nTransfer-Encoding: chunked\r\n", "after Content-Length"),
+        (b"Transfer-Encoding: chunked\r\nContent-Length: 0\r\n", "before Content-Length"),
+    ):
+        origin.requests.clear()
+        got = session(proxy, request(b"/both", extra), 1)
+        t.contains(got.decode("latin-1"), "400 Bad Request",
+                   f"chunked {order} is refused")
+        t.eq(0, len(origin.requests), "and nothing is sent to the server")
+
     # --- a request too big for any buffer is refused, and the proxy stays --
     huge = b"".join(b"X-Huge-%d: %s\r\n" % (i, b"H" * 30000) for i in range(20))
     got = session(proxy, request(b"/huge", huge), 1, timeout=3)
