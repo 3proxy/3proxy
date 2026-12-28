@@ -185,6 +185,38 @@ static int samehost(const unsigned char *line, int len, const unsigned char *hos
 	return p[hostlen] == '/' || p[hostlen] == ' ';
 }
 
+/* The value of the named header in a line of a header block, after its
+   colon and any spaces, or NULL if the line is another header. The name
+   must end at the colon, so a longer name with the same start does not
+   match. */
+static unsigned char *hdrvalue(unsigned char *line, const char *name){
+	int len = (int)strlen(name);
+	unsigned char *value;
+
+	if(strncasecmp((char *)line, name, len) || line[len] != ':') return NULL;
+	value = line + len + 1;
+	while(isspace(*value)) value++;
+	return value;
+}
+
+/* A Content-Length value: decimal digits only, with optionally spaces and
+   the line end after them. Returns 1 for anything else. */
+static int parsecontentlength(const unsigned char *value, uint64_t *len){
+	uint64_t v = 0;
+	const unsigned char *p = value;
+
+	if(!isdigit(*p)) return 1;
+	do {
+		unsigned d = (unsigned)(*p - '0');
+		if(v > ((uint64_t)-1 - d) / 10) return 1;
+		v = v * 10 + d;
+	} while(isdigit(*++p));
+	while(*p == ' ' || *p == '\t') p++;
+	if(*p != 0 && *p != '\r' && *p != '\n') return 1;
+	*len = v;
+	return 0;
+}
+
 static void freeptr(void *p){
 	void **pp = (void **)p;
 	if(*pp) { free(*pp); *pp = NULL; }
@@ -274,9 +306,8 @@ void * proxychild(struct clientparam* param) {
  int keepalive = 0;
  uint64_t contentlength64 = 0;
  int hascontent =0;
- int clhdrofs = -1;
  int chunkedcli = 0;
- int clhdrofs_req = -1;
+ int clseen = 0;
  int isconnect = 0;
  int redirect = 0;
  int prefix = 0, hostofs = 0, ckeepalive=0;
@@ -313,7 +344,7 @@ for(;;){
  memset(buf, 0, bufsize);
  inbuf = 0;
  chunkedcli = 0;
- clhdrofs_req = -1;
+ clseen = 0;
  param->nolongdatfilter = 0;
 
  /* What the request brought belongs to it alone. A connection can carry
@@ -472,11 +503,7 @@ for(;;){
 	buf[inbuf+i]=0;
 /*printf("Got: %s\n", buf+inbuf);*/
 #ifndef WITHMAIN
-	if(i > 25 && !param->srv->transparent && (!strncasecmp((char *)(buf+inbuf), "proxy-authorization", 19))){
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
+	if(!param->srv->transparent && (sb = hdrvalue(buf+inbuf, "proxy-authorization"))){
 		if(!*sb) continue;
 		if(!strncasecmp((char *)sb, "basic", 5)){
 			sb+=5;
@@ -502,31 +529,23 @@ for(;;){
 	}
 #endif
 	if(!isconnect && (
-			(i> 25 && !strncasecmp((char *)(buf+inbuf), "proxy-connection:", 17))
+			(sb = hdrvalue(buf+inbuf, "proxy-connection"))
 			||
-			(i> 16 && (!strncasecmp((char *)(buf+inbuf), "connection:", 11)))
+			(sb = hdrvalue(buf+inbuf, "connection"))
 			)){
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
 		if(strncasecmp((char *)sb,"upgrade", 7)){
 			if(!strncasecmp((char *)sb,"keep-alive", 10))keepalive = 1;
 			else keepalive = 0;
 			continue; 
 		}
 	}
-	if( i > 11 && !strncasecmp((char *)(buf+inbuf),  "Expect: 100", 11)){
+	if((sb = hdrvalue(buf+inbuf, "Expect")) && !strncasecmp((char *)sb, "100", 3)){
 		keepalive = 1;
 		send_st(param, 17);
 		continue;
 	}
-	if(param->transparent && i > 6 && !strncasecmp((char *)buf + inbuf, "Host:", 5)){
+	if(param->transparent && (sb = hdrvalue(buf + inbuf, "Host"))){
 		unsigned char c;
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
 		(se = (unsigned char *)strchr((char *)sb, '\r')) || (se = (unsigned char *)strchr((char *)sb, '\n'));
 		if(se) {
 			c = *se;
@@ -550,11 +569,7 @@ for(;;){
 		else if(newbuf) free(newbuf);
 		if(se)*se = c;
 	}
-	if(ftp && i > 13 && (!strncasecmp((char *)(buf+inbuf), "authorization", 13))){
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
+	if(ftp && (sb = hdrvalue(buf+inbuf, "authorization"))){
 		if(!*sb) continue;
 		if(!strncasecmp((char *)sb, "basic", 5)){
 			sb+=5;
@@ -577,33 +592,24 @@ for(;;){
 			continue;
 		}
 	}
-	if(i> 15 && (!strncasecmp((char *)(buf+inbuf), "content-length", 14))){
-		if(chunkedcli) continue;
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
-		sscanf((char *)sb, "%"SCNu64"",&contentlength64);
+	if((sb = hdrvalue(buf+inbuf, "content-length"))){
+		uint64_t cl;
+		if(chunkedcli) RETURN(511);
+		if(parsecontentlength(sb, &cl)) RETURN(511);
+		if(clseen && cl != contentlength64) RETURN(511);
+		contentlength64 = cl;
+		clseen = 1;
 		if(param->maxtrafout64 && (param->maxtrafout64 < param->statscli64 || contentlength64 > param->maxtrafout64 - param->statscli64)){
 			RETURN(10);
 		}
 		if(param->ndatfilterscli > 0 && contentlength64 > 0) continue;
-		clhdrofs_req = inbuf;
 	}
-	else if(i>25 && (!strncasecmp((char *)(buf+inbuf), "transfer-encoding", 17))){
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(sb){
-			++sb;
-			while(isspace(*sb))sb++;
-			if(!strncasecmp((char *)sb, "chunked", 7)){
-				chunkedcli = 1;
-				if(clhdrofs_req >= 0){
-					buf[clhdrofs_req] = 'X';
-					clhdrofs_req = -1;
-				}
-				contentlength64 = 0;
-				param->nolongdatfilter = 1;
-			}
+	else if((sb = hdrvalue(buf+inbuf, "transfer-encoding"))){
+		if(!strncasecmp((char *)sb, "chunked", 7)){
+			if(clseen) RETURN(511);
+			chunkedcli = 1;
+			contentlength64 = 0;
+			param->nolongdatfilter = 1;
 		}
 	}
 	inbuf += i;
@@ -1076,37 +1082,32 @@ for(;;){
  authenticate = 0;
  param->chunked = 0;
  hascontent = 0;
- clhdrofs = -1;
+ clseen = 0;
  
  while( (i = sockgetlinebuf(param, SERVER, buf + inbuf, LINESIZE - 1, '\n', conf.timeouts[(res)?STRING_S:STRING_L])) > 2) {
+	buf[inbuf+i] = 0;
 	if(!res && i>9)param->status = res = atoi((char *)buf + inbuf + 9);
-	if(((i >= 25 && !strncasecmp((char *)(buf+inbuf), "proxy-connection:", 17))
+	if((sb = hdrvalue(buf+inbuf, "proxy-connection"))
 	   ||
-	    (i> 16 && !strncasecmp((char *)(buf+inbuf), "connection:", 11))
-			)){
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
+	    (sb = hdrvalue(buf+inbuf, "connection"))
+			){
 		if(strncasecmp((char *)sb,"keep-alive", 10))ckeepalive = 0;
 		if(!param->srv->transparent && res >= 200)continue; 
 	}
 	else if(i> 6 && !param->srv->transparent && (!strncasecmp((char *)(buf+inbuf), "proxy-", 6))){
 		continue; 
 	}
-	else if(i> 6 && (!strncasecmp((char *)(buf+inbuf), "www-authenticate", 16))){
+	else if(hdrvalue(buf+inbuf, "www-authenticate")){
 		authenticate = 1;
 	}
-	else if(i > 15 && (!strncasecmp((char *)(buf+inbuf), "content-length", 14))){
-		if(param->chunked) continue;
-		buf[inbuf+i]=0;
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
-		sscanf((char *)sb, "%"SCNu64"", &contentlength64);
+	else if((sb = hdrvalue(buf+inbuf, "content-length"))){
+		uint64_t cl;
+		if(param->chunked) RETURN(522);
+		if(parsecontentlength(sb, &cl)) RETURN(522);
+		if(clseen && cl != contentlength64) RETURN(522);
+		contentlength64 = cl;
+		clseen = 1;
 		hascontent = 1;
-		clhdrofs = inbuf;
 		if(param->unsafefilter && param->ndatfilterssrv > 0) {
 			hascontent = 2;
 			continue;
@@ -1115,20 +1116,10 @@ for(;;){
 			RETURN(10);
 		}
 	}
-	else if(i>25 && (!strncasecmp((char *)(buf+inbuf), "transfer-encoding", 17))){
-		buf[inbuf+i]=0;
-		sb = (unsigned char *)strchr((char *)(buf+inbuf), ':');
-		if(!sb)continue;
-		++sb;
-		while(isspace(*sb))sb++;
+	else if((sb = hdrvalue(buf+inbuf, "transfer-encoding"))){
 		if(!strncasecmp((char *)sb, "chunked", 7)){
+			if(clseen) RETURN(522);
 			param->chunked = 1;
-			if(clhdrofs >= 0){
-				buf[clhdrofs] = 'X';
-				clhdrofs = -1;
-				contentlength64 = 0;
-				hascontent = 0;
-			}
 		}
 	}
 	inbuf += i;
